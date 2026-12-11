@@ -1235,3 +1235,11 @@ M17. Exhaustion is the only way to lose
     checked at the end of the loser's own turn). Capitals stay supply depots,
     and start with 2 trench chips.
     Sims already ended every game by broken will, so balance is unchanged.
+M18. Relief costs 2 points
+    menu.relief 1 -> 2 (still -1 exhaustion per use). The France (willingness 3)
+    relief wall was the main source of the imbalance: with town ticks and relief
+    both off the sides were even (106-94), with relief alone off 25-75.
+    Sim (100 games, Germany A wins): default 7 -> 19 (200 games: 46-154),
+    identical 33 -> 28, swapped doctrines 56 -> 40. A per-turn relief cap of 2
+    balanced the two doctrine packages equally well (23 / 19) but adds a rule.
+    With identical doctrines France still wins ~70%: the rest is the map.

@@ -672,16 +672,12 @@ test('Logistics: merge and split cost 1 point each, rally 2; level sets the pool
 test('Home Front: relief and recruits scale with doctrine', () => {
   const state = setDoctrine(endTurn(duel(3, 3)), 'B', { willingness: 0 }); // Player B: no doctrine: an Ace is 3 points
   state.exhaustion.B = 1;
-  let front = applyPool(play(state, 'H', 14), 'relief');
+  const front = applyPool(play(state, 'H', 14), 'relief');
   assert.equal(front.exhaustion.B, 0);
-  assert.equal(front.active.points, 2);
-  front = applyPool(front, 'relief');
-  assert.equal(front.exhaustion.B, 0, 'relief cannot go below zero');
-  assert.equal(front.active.points, 1);
-  assert.throws(() => chooseMode(front, 'recruit'), /Not enough/);
+  assert.equal(front.active, null, 'relief costs 2 of the 3 points and the 1 left buys nothing, so the order closes');
   const recruit = applyToStack(chooseMode(play(state, 'H', 14), 'recruit'), 'B1');
   assert.equal(recruit.stacks.find((s) => s.id === 'B1').men, 4);
-  assert.equal(recruit.active.points, 1);
+  assert.equal(recruit.active, null, 'recruiting costs 2 as well');
   const away = setDoctrine(duel(3, 3), 'A', { willingness: 2 });
   away.stacks[0].col = 3; // A1 on B's side of the border
   assert.deepEqual(eligibleStacks(chooseMode(play(away, 'H', 14), 'recruit')), [], 'no recruits on enemy ground');

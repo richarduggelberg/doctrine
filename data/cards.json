@@ -53,8 +53,8 @@
       "name": "Home Front",
       "kind": "homefront",
       "relief": 1,
-      "menu": { "relief": 1, "recruit": 2 },
-      "text": "{points} points: relief -{relief} exhaustion (1), recruit +1 man in a home stack (2)."
+      "menu": { "relief": 2, "recruit": 2 },
+      "text": "{points} points: relief -{relief} exhaustion (2), recruit +1 man in a home stack (2)."
     }
   }
 }
