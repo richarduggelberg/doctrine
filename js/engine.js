@@ -11,17 +11,20 @@ export const TERRAIN_BONUS = {
   river: 1, bigriver: 2, city: 1, bigcity: 2, fortress: 2,
 };
 export const MIN_ATTACKER_MEN = 2;
-// Artillery cannot finish a stack off: a stack of this many men or fewer is beyond its reach.
-export const SHELL_FLOOR = 2;
 // An assault always costs the attacker this many men (and it must keep at least one), whatever the ground.
 export const ASSAULT_COST = 2;
-// A grind strips a trench chip, or with none left takes a man, but never below this many men.
-export const GRIND_FLOOR = 1;
+// A routed stack shakes its nation: this much is added to the loser's exhaustion, whatever the attacker paid.
+export const ROUT_EXHAUSTION = 3;
+// A prepared assault costs the attacker this many men fewer.
+export const PREPARED_SAVING = 1;
+// A hit (a grind or a shell) strips a trench chip, or with none left takes a man, but never below this many men:
+// only an assault can destroy a stack.
+export const HIT_FLOOR = 1;
 
 // Pool orders hold points that are spent one menu entry at a time (see `menu` in cards.json).
 const POOLS = new Set(['defend', 'logistics', 'homefront']);
 // Menu entries that need a stack (or, for merge and split, a second target) to be chosen.
-const TARGETED = new Set(['trench', 'rail', 'rally', 'merge', 'split', 'recruit']);
+const TARGETED = new Set(['trench', 'motor', 'rally', 'merge', 'split', 'recruit']);
 
 // A doctrine is a small set of cards; the number of cards in a suit is that suit's level.
 export function doctrineLevel(state, owner, suit) {
@@ -30,50 +33,39 @@ export function doctrineLevel(state, owner, suit) {
 
 // Ordinary playing cards: rank 2-10, J 11, Q 12, K 13, Ace 14 (high). Each suit has a fixed function.
 export const rankLabel = (rank) => ({ 11: 'J', 12: 'Q', 13: 'K', 14: 'A' })[rank] ?? String(rank);
-export const isFace = (rank) => rank >= 11;
-// Ranks come in bands of three: 2-4 is tier 0, 5-7 tier 1, 8-10 tier 2, J-K tier 3 and the Ace tier 4.
-export const bandOf = (rank) => Math.floor((rank - 2) / 3);
 
-// A value from a per-tier table; a plain number is the same for every tier.
-const at = (table, tier) => (Array.isArray(table) ? table[Math.min(tier, table.length - 1)] : table);
+// A value from a per-level table (the last entry covers higher levels); a plain number is the same for every level.
+const at = (table, level) => (Array.isArray(table) ? table[Math.min(level, table.length - 1)] : table);
 
-// The tier of a card: its rank band plus the doctrine shift of the suit, which can lift a card above its
-// natural band (an 8-10 under a level 3 doctrine plays like a face card).
-export function orderTier(state, owner, suit, rank) {
-  const shift = state.doctrineShift[doctrineLevel(state, owner, suit)] ?? 0;
-  return Math.max(0, bandOf(rank) + shift);
+// What a card is worth in points before doctrine: 2-10 base, J-K face, Ace ace (see `cardValue` in cards.json).
+export function rankValue(state, rank) {
+  if (rank === 14) return state.cardValue.ace;
+  return rank >= 11 ? state.cardValue.face : state.cardValue.base;
 }
 
-// What a card, or a set of same-suit cards played together, does for its owner: its order, tier, face ability
-// and numeric values. In a set the points of every card add up, plus 1 for each card beyond the first; other
-// values (trench limit, ...) come from the strongest card, and faces and aces lose their abilities.
+// A card's points: its rank value plus the doctrine shift of its suit (never negative: a doctrine only adds).
+export function cardValue(state, owner, suit, rank) {
+  return rankValue(state, rank) + (state.doctrineShift[doctrineLevel(state, owner, suit)] ?? 0);
+}
+
+// What a card, or a set of same-suit cards played together, does for its owner: its order and numeric values.
+// In a set the values of every card add up, plus 1 for each card beyond the first. Other numbers (trench limit,
+// ...) are the order's own; a per-level table (`limit`) is read at the suit's doctrine level.
 export function orderInfo(state, owner, cards) {
   const def = state.orders[cards[0].suit];
-  const tiers = cards.map((c) => orderTier(state, owner, c.suit, c.rank));
-  const tier = Math.max(...tiers);
-  const face = cards.length === 1 && isFace(cards[0].rank) ? def.faces[rankLabel(cards[0].rank)] : null;
-  const fx = face?.fx ?? {};
+  const level = doctrineLevel(state, owner, cards[0].suit);
   const values = {};
   for (const [field, spec] of Object.entries(def)) {
-    if (typeof spec === 'number' || Array.isArray(spec)) values[field] = at(spec, tier);
+    if (typeof spec === 'number' || Array.isArray(spec)) values[field] = at(spec, level);
   }
-  if (Array.isArray(def.points)) {
-    values.points = tiers.reduce((sum, t) => sum + at(def.points, t), cards.length - 1);
-  }
-  for (const field of ['attackCost', 'manCost', 'railHexes', 'relief']) {
-    if (fx[field] !== undefined) values[field] = fx[field];
-  }
-  if (values.points !== undefined) values.points += fx.bonusPoints ?? 0;
-  if (values.limit !== undefined) values.limit += fx.limitBonus ?? 0;
-  const menu = def.menu ? { ...def.menu, ...fx.costs } : null;
-  return { def, tier, face, fx, values, menu };
+  values.points = cards.reduce((sum, c) => sum + cardValue(state, owner, c.suit, c.rank), cards.length - 1);
+  return { def, values, menu: def.menu ?? null };
 }
 
-// Card text with {field} placeholders filled in for the given owner, plus the face ability if it has one.
+// Card text with {field} placeholders filled in for the given owner.
 export function cardText(state, owner, cards) {
-  const { def, face, values } = orderInfo(state, owner, [].concat(cards));
-  const text = def.text.replace(/\{(\w+)\}/g, (_, field) => values[field] ?? 0);
-  return face ? `${face.name}: ${face.text} ${text}` : text;
+  const { def, values } = orderInfo(state, owner, [].concat(cards));
+  return def.text.replace(/\{(\w+)\}/g, (_, field) => values[field] ?? 0);
 }
 
 // Seeded generator (mulberry32) so shuffles are reproducible and the engine stays pure.
@@ -112,23 +104,28 @@ function trimTrenches(state) {
   }
 }
 
-// Towns: every named place on a player's own soil starts in that player's hands. A stack of the other player
-// standing on it takes it, and it stays taken until someone else's stack stands there. Neutral towns (Belgium...)
-// start in nobody's hands and are taken the same way: they supply their holder but cost nobody exhaustion.
+// Towns: every named place belongs to its default owner (its home soil; neutral towns, in Belgium and the
+// like, to nobody). A town only deviates from that while a stack of another nation stands on it: that stack holds
+// it, and the town reverts the moment the stack leaves or dies. A held town supplies its holder; neutral towns
+// cost nobody exhaustion.
 export function updateTowns(state) {
   for (const town of state.towns) {
     const stack = stackAt(state, town.col, town.row);
-    if (!stack || stack.owner === town.holder) continue;
-    town.holder = stack.owner;
-    state.log.push(
-      stack.owner === town.home ? `${stack.id} retakes ${town.name}` : `${stack.id} captures ${town.name}${town.home ? ` from Player ${town.home}` : ''}`,
-    );
+    const holder = stack ? stack.owner : town.home;
+    if (holder === town.holder) continue;
+    if (stack && stack.owner !== town.home) {
+      state.log.push(`${stack.id} captures ${town.name}${town.home ? ` from Player ${town.home}` : ''}`);
+    }
+    town.holder = holder;
   }
 }
 
-// Towns of `owner` that the enemy holds, and what they cost it in exhaustion each turn.
+// Home towns of `owner` with an enemy stack on them right now, and what they cost it in exhaustion each turn.
 export function townsLost(state, owner) {
-  return state.towns.filter((t) => t.home === owner && t.holder !== owner);
+  return state.towns.filter((t) => {
+    const stack = stackAt(state, t.col, t.row);
+    return t.home === owner && stack && stack.owner !== owner;
+  });
 }
 
 export function townWeight(state, town) {
@@ -186,7 +183,7 @@ export function createGame(map, config, seed = 1) {
     army: s.army ?? null, // historical name, display only
     gear: 0,
     moved: 0,
-    rail: 0,
+    motor: 0,
     halted: false,
     stalled: false,
     fought: false,
@@ -211,13 +208,12 @@ export function createGame(map, config, seed = 1) {
     defense: { ...map.defense },
     // Free movement: hexes a stack may walk per turn. Entering an enemy zone is free but ends the walk.
     move: config.move ?? 2,
-    // Elastic defence: retreats are free until the owner's next turn begins.
-    elastic: { A: false, B: false },
     orders: Object.fromEntries(
       Object.entries(config.orders).map(([suit, order]) => [suit, { ...structuredClone(order), symbol: config.symbols[suit] }]),
     ),
     doctrine: structuredClone(config.doctrine),
     doctrineShift: [...config.doctrineShift],
+    cardValue: { ...config.cardValue },
     maxLevel: config.maxLevel,
     handSize: config.handSize,
     // Orders are unlimited; the hand is the bank: it starts at `startHand`, gains `drawPerTurn` cards at the end of
@@ -237,8 +233,8 @@ export function createGame(map, config, seed = 1) {
     // Exhaustion: ticks at the end of each of a nation's turns (a flat one, plus one per town the enemy holds); relief eases it.
     exhaustion: { A: 0, B: 0 },
     towns: (map.places ?? []).map((p) => ({ ...p, home: null, holder: null })),
-    // Recruits: men a nation may muster in empty home towns this turn, by Willingness level.
-    recruitTable: [...(config.recruits ?? [0])],
+    // Recruits: men a nation may muster in empty home towns each turn.
+    recruitsPerTurn: config.recruits ?? 0,
     recruits: { A: 0, B: 0 },
     // A stack on the enemy capital is 'armed'; if it is still there when the enemy's turn ends, the war is won.
     siege: { A: null, B: null },
@@ -258,7 +254,7 @@ export function createGame(map, config, seed = 1) {
     shuffle(state, state.decks[owner]);
     draw(state, owner, config.startHand);
   }
-  state.recruits[state.current] = recruitsFor(state, state.current);
+  state.recruits[state.current] = recruitsFor(state);
   return state;
 }
 
@@ -353,7 +349,7 @@ function inRawZoc(state, owner, col, row) {
 }
 
 // Supply: a stack needs a path of at most supplyRange hexes to a supply depot - its capital or a town its nation
-// holds (a home town the enemy has not taken, or any other town it has captured, neutral ones included) - that crosses no enemy zone and no
+// holds (its own home towns while no enemy stack stands on them, or a neutral town its own stack stands on) - that crosses no enemy zone and no
 // enemy stack. Its own hex is exempt (front-line stacks always sit in a zone) and so is the hex of every adjacent
 // friendly stack, so supply can run along a line of touching stacks. The capital hex itself is exempt too; a town
 // depot must lie outside the enemy zones (a friendly stack standing on it does not matter, and a stack standing on a
@@ -389,19 +385,19 @@ function freeNeighbors(state, stack) {
   return emptyNeighbors(state, stack).filter((n) => !inEnemyZoc(state, stack.owner, n.col, n.row));
 }
 
-// A stack walks `move` hexes per turn (plus rail). Entering an enemy zone, or a hex with terrain or trench chips,
-// is free but ends the walk (`halted`, `stalled`; rail ignores the terrain stop). Each stack gets one action per
-// turn: walking, shelling, attacking, merging and splitting are all that action, so a stack that fought cannot
-// walk, and one that walked cannot fight. Trenches, rallying, relief, recruiting and rail are not actions, and
-// neither are forced moves (a retreat or the advance after a win).
+// A stack walks `move` hexes per turn. Entering an enemy zone, or a hex with terrain or trench chips, is free but
+// ends the walk (`halted`, `stalled`). Each stack gets one action per turn: walking, shelling, attacking, merging,
+// splitting and motorizing are all that action, so a stack that fought cannot walk, and one that walked cannot
+// fight. A motorized stack (`motor`) walks twice: when its first walk ends, the second starts afresh under the same
+// rules. Trenches, rallying, relief and recruiting are not actions, and neither are forced moves (a retreat or the
+// advance after a win).
 function canStep(state, stack) {
-  const blocked = stack.halted || (stack.stalled && stack.rail === 0);
-  return !stack.fought && !blocked && stack.moved < state.move + stack.rail;
+  return !stack.fought && !stack.halted && !stack.stalled && stack.moved < state.move;
 }
 
-// Has this stack not yet used its action for fighting, merging or splitting (it has neither walked nor fought)?
+// Has this stack not yet used its action for fighting, merging, splitting or motorizing (it has not walked or fought)?
 function canAct(stack) {
-  return !stack.fought && stack.moved === 0;
+  return !stack.fought && stack.moved === 0 && !stack.motor;
 }
 
 function directTargets(state, stack) {
@@ -410,11 +406,11 @@ function directTargets(state, stack) {
 }
 
 // Can this stack be the subject of an order of the given kind? An attack order is judged by `ctx.payable` (the
-// points left cover the attack fee) and its face ability.
+// points left cover the attack fee).
 function eligible(state, kind, stack, ctx) {
   if (isCutOff(state, stack)) return false;
   switch (kind) {
-    case 'attack': return ctx.payable && attackOptions(state, stack, ctx.fx).length > 0;
+    case 'attack': return ctx.payable && attackOptions(state, stack).length > 0;
     case 'defend':
     case 'logistics':
     case 'homefront': return true;
@@ -429,9 +425,9 @@ function playIssue(state, cards) {
   if (state.pending) return 'Resolve the battle first';
   if (state.active) return 'Finish the current order first';
   if (cards.some((c) => c.suit !== cards[0].suit)) return 'A set needs cards of the same suit';
-  const { def, values, fx } = orderInfo(state, state.current, cards);
+  const { def, values } = orderInfo(state, state.current, cards);
   const own = state.stacks.filter((s) => s.owner === state.current);
-  if (!own.some((s) => eligible(state, def.kind, s, { payable: (values.points ?? 0) >= (values.attackCost ?? 0), fx }))) return 'No stack can use this order';
+  if (!own.some((s) => eligible(state, def.kind, s, { payable: (values.points ?? 0) >= (values.attackCost ?? 0) }))) return 'No stack can use this order';
   return null;
 }
 
@@ -456,37 +452,23 @@ export function improviseIssue(state, card, other, suit) {
 // Opens the order `info` describes after `spent` cards left the hand for it.
 function openOrder(next, spent, info, suit, label) {
   const owner = next.current;
-  const { def, tier, face, fx, values, menu } = info;
+  const { def, values, menu } = info;
   next.played += 1;
-  next.log.push(`${owner} plays ${label}: ${face ? face.name : def.name} (tier ${tier})`);
-  // Defence face cards also act at once, whatever the points are spent on.
-  if (fx.elastic) {
-    next.elastic[owner] = true;
-    next.log.push(`${owner}'s retreats are free until their next turn`);
-  }
-  if (fx.entrench) {
-    for (const s of next.stacks) {
-      const hex = key(s.col, s.row);
-      if (s.owner !== owner || isCutOff(next, s) || adjacentStacks(next, s, false).length === 0) continue;
-      if ((next.defense[hex] ?? 0) >= values.limit) continue;
-      next.defense[hex] = (next.defense[hex] ?? 0) + 1;
-      next.log.push(`${s.id} digs in`);
-    }
-  }
+  next.log.push(`${owner} plays ${label}: ${def.name} (${values.points} points)`);
   next.active = {
     cards: spent,
     suit,
-    name: face ? face.name : def.name,
+    name: def.name,
     kind: def.kind,
     points: values.points ?? 0,
     attackCost: values.attackCost ?? 0,
-    manCost: values.manCost ?? 2,
+    shellCost: values.shellCost ?? 2,
+    preparedCost: values.preparedCost ?? 3,
     values,
-    fx,
     menu,
     // A single-entry menu needs no choosing.
     mode: menu && Object.keys(menu).length === 1 ? Object.keys(menu)[0] : null,
-    acted: Boolean(fx.elastic || fx.entrench),
+    acted: false,
     used: [],
   };
 }
@@ -506,7 +488,7 @@ export function playCard(state, uid, ...others) {
   return next;
 }
 
-// Discard two same-suit cards to play a plain tier-0 order of `suit` (the doctrine shift still applies).
+// Discard two same-suit cards to play a plain rank-2 order of `suit` (the doctrine shift still applies).
 export function improvise(state, uid, secondUid, suit) {
   const hand = state.hands[state.current];
   const [a, b] = [uid, secondUid].map((id) => hand.find((c) => c.uid === id));
@@ -532,7 +514,7 @@ function autoFinish(next) {
   if (!a || a.kind !== 'attack' || next.pending || next.over) return;
   const live = next.stacks.some(
     (s) => s.owner === next.current && !isCutOff(next, s)
-      && (canPayAttack(a) && attackOptions(next, s, a.fx).length > 0 || shellTargets(next, s.id).length > 0),
+      && (canPayAttack(a) && attackOptions(next, s).length > 0 || shellTargets(next, s.id).length > 0),
   );
   if (!live) finishActive(next);
 }
@@ -581,7 +563,7 @@ function poolOptions(state, mode, stack) {
   const { values } = state.active;
   switch (mode) {
     case 'trench': return (state.defense[key(stack.col, stack.row)] ?? 0) < values.limit ? [stack] : [];
-    case 'rail': return stack.fought || stack.rail > 0 || territoryOf(state, stack.col, stack.row) !== stack.owner ? [] : [stack];
+    case 'motor': return canAct(stack) ? [stack] : [];
     case 'rally': return stack.gear < Math.min(values.limit, stack.men) ? [stack] : [];
     case 'merge': return canAct(stack) ? adjacentStacks(state, stack, true) : [];
     case 'split': return stack.men >= 2 && canAct(stack) ? freeNeighbors(state, stack) : [];
@@ -603,7 +585,7 @@ export function eligibleStacks(state) {
     if (!poolReady(a) || !TARGETED.has(a.mode)) return [];
     return mine.filter((s) => poolOptions(state, a.mode, s).length > 0);
   }
-  return mine.filter((s) => !a.used.includes(s.id) && eligible(state, a.kind, s, { payable: canPayAttack(a), fx: a.fx }));
+  return mine.filter((s) => !a.used.includes(s.id) && eligible(state, a.kind, s, { payable: canPayAttack(a) }));
 }
 
 export function isDirectOrder(state) {
@@ -633,35 +615,27 @@ export function needsTarget(mode) {
 // Free movement: a stack walks up to `move` hexes per turn through empty hexes, and every hex it can reach in one go
 // is a legal destination (`dist` steps away). Entering an enemy zone, or a hex with terrain or trench chips, is free
 // but ends the walk, so such a hex is only ever the last step; a stack already in an enemy zone must first step out
-// into a free hex. Rail adds `rail` hexes, but only along a path that lies entirely on the stack's own soil (start
-// included); those hexes ignore the terrain and trench stop (an enemy zone still stops them). A stack that fought
-// cannot walk.
+// into a free hex. A stack that fought cannot walk.
 function walkReach(state, stack) {
   const reach = new Map();
-  const home = (col, row) => territoryOf(state, col, row) === stack.owner;
-  const spread = (budget, allowed, stopsOnRough) => {
-    const seen = new Set();
-    let frontier = [{ col: stack.col, row: stack.row }];
-    for (let dist = 1; dist <= budget && frontier.length; dist++) {
-      const next = [];
-      for (const from of frontier) {
-        const steps = neighbors(from.col, from.row).filter(
-          (n) => inBounds(state, n.col, n.row) && !stackAt(state, n.col, n.row) && !seen.has(key(n.col, n.row)) && allowed(n),
-        );
-        for (const n of steps) {
-          const zone = inEnemyZoc(state, stack.owner, n.col, n.row);
-          if (dist === 1 && inEnemyZoc(state, stack.owner, stack.col, stack.row) && zone) continue;
-          seen.add(key(n.col, n.row));
-          const known = reach.get(key(n.col, n.row));
-          if (!known || known.dist > dist) reach.set(key(n.col, n.row), { col: n.col, row: n.row, dist });
-          if (!zone && !(stopsOnRough && fortification(state, n.col, n.row) > 0)) next.push(n);
-        }
+  const seen = new Set();
+  let frontier = [{ col: stack.col, row: stack.row }];
+  for (let dist = 1; dist <= state.move - stack.moved && frontier.length; dist++) {
+    const next = [];
+    for (const from of frontier) {
+      const steps = neighbors(from.col, from.row).filter(
+        (n) => inBounds(state, n.col, n.row) && !stackAt(state, n.col, n.row) && !seen.has(key(n.col, n.row)),
+      );
+      for (const n of steps) {
+        const zone = inEnemyZoc(state, stack.owner, n.col, n.row);
+        if (dist === 1 && inEnemyZoc(state, stack.owner, stack.col, stack.row) && zone) continue;
+        seen.add(key(n.col, n.row));
+        reach.set(key(n.col, n.row), { col: n.col, row: n.row, dist });
+        if (!zone && fortification(state, n.col, n.row) === 0) next.push(n);
       }
-      frontier = next;
     }
-  };
-  if (!stack.stalled) spread(state.move - stack.moved, () => true, true);
-  if (stack.rail > 0 && home(stack.col, stack.row)) spread(state.move + stack.rail - stack.moved, (n) => home(n.col, n.row), false);
+    frontier = next;
+  }
   return reach;
 }
 
@@ -682,18 +656,25 @@ export function moveStack(state, id, col, row) {
   stack.moved += move.dist;
   if (inEnemyZoc(next, stack.owner, col, row)) stack.halted = true;
   if (fortification(next, col, row) > 0) stack.stalled = true;
+  // A motorized stack starts its second walk as soon as the first is over.
+  if (stack.motor === 2 && (stack.moved >= next.move || stack.halted || stack.stalled)) {
+    stack.motor = 1;
+    stack.moved = 0;
+    stack.halted = false;
+    stack.stalled = false;
+    next.log.push(`${id} motorized: second walk`);
+  }
   trimTrenches(next);
   updateTowns(next);
   return next;
 }
 
 // An assault compares chips only: the attacker's men and gear against the defender's men, gear, terrain, trench
-// chips and adjacent support (Surprise ignores the trench chips). It succeeds only with strictly more, and then
+// chips and adjacent support. It succeeds only with strictly more, and then
 // the attacker pays ASSAULT_COST men for the ground, whatever the terrain.
-export function assaultInfo(state, attacker, defender, fx = {}) {
-  const trenches = fx.ignoreTrenches ? state.defense[key(defender.col, defender.row)] ?? 0 : 0;
+export function assaultInfo(state, attacker, defender) {
   const attackStrength = strength(state, attacker, false);
-  const defenseStrength = strength(state, defender, true) - trenches;
+  const defenseStrength = strength(state, defender, true);
   return {
     attackStrength,
     defenseStrength,
@@ -704,22 +685,22 @@ export function assaultInfo(state, attacker, defender, fx = {}) {
 
 // Can `stack` attack `target`? A winning assault costs the attacker ASSAULT_COST men and it must keep one. Any other
 // attack is a grind: the attacker loses 1 man and the target hex loses a trench chip, or, with no chips left, the
-// defender loses 1 man. Nobody pays their last man, and a grind cannot take the defender below GRIND_FLOOR men: a
+// defender loses 1 man. Nobody pays their last man, and a grind cannot take the defender below HIT_FLOOR men: a
 // lone man can only be removed by an assault.
-function attackOk(state, stack, target, fx) {
-  const info = assaultInfo(state, stack, target, fx);
+function attackOk(state, stack, target) {
+  const info = assaultInfo(state, stack, target);
   if (info.wins) return stack.men > info.cost;
   const chips = state.defense[key(target.col, target.row)] ?? 0;
-  return (chips > 0 || target.men - 1 >= GRIND_FLOOR) && stack.men > 1;
+  return (chips > 0 || target.men - 1 >= HIT_FLOOR) && stack.men > 1;
 }
 
 // Enemy stacks a stack could attack. A stack that has acted this turn cannot attack.
-function attackOptions(state, stack, fx) {
+function attackOptions(state, stack) {
   if (!canAct(stack) || stack.men < MIN_ATTACKER_MEN) return [];
-  return directTargets(state, stack).filter((t) => attackOk(state, stack, t, fx));
+  return directTargets(state, stack).filter((t) => attackOk(state, stack, t));
 }
 
-// Every attack, assault or grind, costs `attackCost` points (none with Combined arms); the rest of the points can shell.
+// Every attack, assault or grind, costs `attackCost` points; the rest of the points can shell.
 function canPayAttack(a) {
   return a.points >= a.attackCost;
 }
@@ -729,7 +710,16 @@ export function legalAttacks(state, id) {
   const stack = getStack(state, id);
   const a = activeFor(state, 'attack', stack);
   if (!a || a.used.includes(id) || !canPayAttack(a)) return [];
-  return attackOptions(state, stack, a.fx);
+  return attackOptions(state, stack);
+}
+
+// Enemy stacks the given stack could take with a prepared assault: it must win outright, and the order needs
+// `preparedCost` points left (this replaces the usual attack cost).
+export function legalPrepared(state, id) {
+  const stack = getStack(state, id);
+  const a = activeFor(state, 'attack', stack);
+  if (!a || a.used.includes(id) || a.points < a.preparedCost) return [];
+  return attackOptions(state, stack).filter((t) => assaultInfo(state, stack, t).wins);
 }
 
 function loseMen(state, stack, count) {
@@ -743,18 +733,12 @@ function loseMen(state, stack, count) {
 
 // Artillery: while an Offensive order has points left, they can pay for a stack to shell an enemy stack next to it.
 // The shooter must be adjacent to its target, free to act and in supply, and shelling is its action for the turn.
-// Bombardment first strips trench chips from the target's hex, 1 point per strip (2 chips with Surprise), but never
-// below SHELL_TRENCH_FLOOR chips. Once the hex is down to that, a shell takes 1 man instead for `manCost` points,
-// but never reduces a stack below SHELL_FLOOR men. It costs the shooter nothing.
-export const SHELL_TRENCH_FLOOR = 1;
-
+// A shell costs `shellCost` points and lands one hit: it strips a trench chip from the target's hex, or with none
+// left takes 1 man, never below HIT_FLOOR men. It costs the shooter nothing.
 function shellEffect(state, target) {
-  const a = state.active;
-  const chips = state.defense[key(target.col, target.row)] ?? 0;
-  if (chips > SHELL_TRENCH_FLOOR) {
-    return { kind: 'trench', cost: 1, chips: Math.min(a?.fx?.ignoreTrenches ? 2 : 1, chips - SHELL_TRENCH_FLOOR) };
-  }
-  if (target.men > SHELL_FLOOR) return { kind: 'man', cost: a?.manCost ?? 2 };
+  const cost = state.active?.shellCost ?? 2;
+  if ((state.defense[key(target.col, target.row)] ?? 0) > 0) return { kind: 'trench', cost, chips: 1 };
+  if (target.men > HIT_FLOOR) return { kind: 'man', cost };
   return null;
 }
 
@@ -793,28 +777,29 @@ export function shell(state, shooterId, targetId) {
 }
 
 // An attack. An assault with strictly more strength wins: the attacker pays ASSAULT_COST men and the defender is
-// driven out, or destroyed if it has nowhere to go. An attacker without the upper hand grinds: it loses 1 man and
-// nobody moves; the defender's hex loses a trench chip, or once it has none the defender loses 1 man.
-export function attack(state, attackerId, defenderId) {
-  if (!legalAttacks(state, attackerId).some((t) => t.id === defenderId)) {
-    throw new Error(`Illegal attack ${attackerId} -> ${defenderId}`);
+// driven out, or destroyed if it has nowhere to go. A prepared assault is the same for `preparedCost` points in
+// all, and the attacker pays PREPARED_SAVING men fewer. An attacker without the upper hand grinds: it loses 1 man
+// and nobody moves; the defender's hex loses a trench chip, or once it has none the defender loses 1 man.
+export function attack(state, attackerId, defenderId, prepared = false) {
+  const legal = prepared ? legalPrepared(state, attackerId) : legalAttacks(state, attackerId);
+  if (!legal.some((t) => t.id === defenderId)) {
+    throw new Error(`Illegal ${prepared ? 'prepared ' : ''}attack ${attackerId} -> ${defenderId}`);
   }
   const next = structuredClone(state);
   const attacker = getStack(next, attackerId);
   const defender = getStack(next, defenderId);
   const a = next.active;
-  const info = assaultInfo(next, attacker, defender, a.fx);
-  a.points -= a.attackCost;
+  const info = assaultInfo(next, attacker, defender);
+  a.points -= prepared ? a.preparedCost : a.attackCost;
   a.acted = true;
   a.used.push(attackerId);
   attacker.fought = true;
 
-  const breakthrough = info.wins && a.fx.breakthrough && defender.men > SHELL_FLOOR;
   const hex = key(defender.col, defender.row);
   const stripped = !info.wins && (next.defense[hex] ?? 0) > 0;
   if (stripped) next.defense[hex] -= 1;
-  const attackerLoss = loseMen(next, attacker, info.wins ? info.cost : 1);
-  const defenderLoss = loseMen(next, defender, info.wins ? (breakthrough ? 1 : 0) : stripped ? 0 : 1);
+  const attackerLoss = loseMen(next, attacker, info.wins ? info.cost - (prepared ? PREPARED_SAVING : 0) : 1);
+  const defenderLoss = loseMen(next, defender, info.wins ? 0 : stripped ? 0 : 1);
   const battle = {
     attackerId,
     defenderId,
@@ -822,15 +807,18 @@ export function attack(state, attackerId, defenderId) {
     loserId: defenderId,
     defenderCol: defender.col,
     defenderRow: defender.row,
-    noRetreat: Boolean(a.fx.noRetreat),
   };
-  const what = info.wins ? 'assaults' : 'grinds down';
+  const what = info.wins ? (prepared ? 'assaults (prepared)' : 'assaults') : 'grinds down';
   next.log.push(
     `${attackerId} (${info.attackStrength}) ${what} ${defenderId} (${info.defenseStrength}): ` +
       `${attackerId} loses ${attackerLoss}, ${defenderId} loses ${defenderLoss}${stripped ? ', -1 trench chip' : ''}.`,
   );
+  if (info.wins) {
+    next.exhaustion[defender.owner] += ROUT_EXHAUSTION;
+    next.log.push(`${defender.owner} is shaken by the rout: exhaustion +${ROUT_EXHAUSTION}`);
+  }
   if (info.wins && defender.men > 0) {
-    if (retreatSites(next, defender, attackerId, battle.noRetreat).length) {
+    if (retreatSites(next, defender, attackerId).length) {
       next.pending = battle;
       return next;
     }
@@ -843,17 +831,15 @@ export function attack(state, attackerId, defenderId) {
 
 // A beaten stack can retreat to any adjacent hex that holds no stack and lies outside the enemy zones (the
 // assailant's own zone is ignored: it advances into the hex the loser leaves, so it would block every exit).
-// It costs 1 gear, or 1 man if the stack has no gear but more than one man; a lone man retreats for free, and so
-// does anyone under elastic defence. No retreat is possible after "no quarter".
-function retreatSites(state, loser, attackerId, noRetreat) {
-  if (noRetreat) return [];
+// It costs 1 gear, or 1 man if the stack has no gear but more than one man; a lone man retreats for free.
+function retreatSites(state, loser, attackerId) {
   return emptyNeighbors(state, loser).filter((n) => !inEnemyZoc(state, loser.owner, n.col, n.row, attackerId));
 }
 
 export function retreatOptions(state) {
   const pending = state.pending;
   if (!pending) return [];
-  return retreatSites(state, getStack(state, pending.loserId), pending.attackerId, pending.noRetreat);
+  return retreatSites(state, getStack(state, pending.loserId), pending.attackerId);
 }
 
 function finishBattle(next, battle) {
@@ -892,7 +878,7 @@ export function resolveRetreat(state, col, row) {
   }
   const next = structuredClone(state);
   const loser = getStack(next, pending.loserId);
-  const free = next.elastic[loser.owner] || (loser.gear === 0 && loser.men < 2);
+  const free = loser.gear === 0 && loser.men < 2;
   const cost = free ? 'nothing' : loser.gear > 0 ? '1 gear' : '1 man';
   if (!free) {
     if (loser.gear > 0) loser.gear -= 1;
@@ -932,7 +918,6 @@ export function mergeStacks(state, sourceId, targetId) {
   target.halted = target.halted || source.halted;
   target.stalled = target.stalled || source.stalled;
   target.moved = Math.max(target.moved, source.moved);
-  target.rail = Math.min(target.rail, source.rail);
   next.stacks = next.stacks.filter((s) => s.id !== sourceId);
   trimTrenches(next);
   next.log.push(`${sourceId} merges into ${targetId} (${target.men} men, ${target.gear} gear)`);
@@ -961,7 +946,7 @@ export function splitStack(state, id, col, row) {
   // The new stack has used its walk getting there.
   next.stacks.push({
     id: newId, owner: stack.owner, col, row,     men: sent, gear: gearSent,
-    moved: next.move, rail: 0, halted: false, stalled: false, fought: false, cut: 0,
+    moved: next.move, motor: 0, halted: false, stalled: false, fought: false, cut: 0,
   });
   next.log.push(`${id} splits: ${newId} (${sent} men${gearSent ? `, ${gearSent} gear` : ''}) at (${col},${row})`);
   updateTowns(next);
@@ -969,9 +954,9 @@ export function splitStack(state, id, col, row) {
   return next;
 }
 
-// Free recruits at the start of each of a nation's turns: the Willingness doctrine level indexes `recruits` in cards.json.
-export function recruitsFor(state, owner) {
-  return at(state.recruitTable, doctrineLevel(state, owner, 'willingness'));
+// Free recruits at the start of each of a nation's turns: one, whatever the doctrine (`recruits` in cards.json).
+export function recruitsFor(state) {
+  return state.recruitsPerTurn;
 }
 
 // Where the current player may muster a recruit: an empty town on its own soil that the enemy has not taken, and
@@ -991,7 +976,7 @@ export function placeRecruit(state, col, row) {
   const id = `${owner}${++next.idCounters[owner]}`;
   next.recruits[owner] -= 1;
   next.stacks.push({
-    id, owner, col, row, men: 1, gear: 0, moved: next.move, rail: 0, halted: false, stalled: false, fought: false, cut: 0,
+    id, owner, col, row, men: 1, gear: 0, moved: next.move, motor: 0, halted: false, stalled: false, fought: false, cut: 0,
   });
   const town = next.towns.find((t) => t.col === col && t.row === row);
   next.log.push(`${id} (1 recruit) musters at ${town.name} (${next.recruits[owner]} left)`);
@@ -1013,7 +998,7 @@ export function applyPool(state, mode) {
   return next;
 }
 
-// Applies a targeted pool entry (trench, rail, rally, recruit) to the chosen stack.
+// Applies a targeted pool entry (trench, motor, rally, recruit) to the chosen stack.
 export function applyToStack(state, id) {
   const stack = getStack(state, id);
   if (!isDirectOrder(state) || !eligibleStacks(state).some((s) => s.id === id) || !stack) {
@@ -1029,9 +1014,9 @@ export function applyToStack(state, id) {
       next.log.push(`Trench built at (${target.col},${target.row})`);
       break;
     }
-    case 'rail':
-      target.rail += a.values.railHexes;
-      next.log.push(`${id} gets rail: +${a.values.railHexes} hexes of movement`);
+    case 'motor':
+      target.motor = 2;
+      next.log.push(`${id} is motorized: it walks twice`);
       break;
     case 'rally':
       target.gear += 1;
@@ -1073,8 +1058,9 @@ export function endTurn(state) {
   } else {
     next.siege[ender] = null;
   }
-  // Exhaustion: every turn costs a nation `turnTick`, and each town the enemy holds costs it a little more
-  // every turn it stays lost. Casualties add to the meter too (see breakScore).
+  // Exhaustion: every turn costs a nation `turnTick`, and each of its towns an enemy stack stands on costs it a
+  // little more. Casualties add to the meter too (see breakScore).
+  updateTowns(next);
   const lostTowns = townsLost(next, ender);
   const townTick = lostTowns.reduce((sum, t) => sum + townWeight(next, t), 0);
   const tick = next.surrender.turnTick + townTick;
@@ -1091,7 +1077,6 @@ export function endTurn(state) {
   next.current = enemy;
   if (next.current === PLAYERS[0]) next.turn += 1;
   next.played = 0;
-  next.elastic[next.current] = false;
   // Surrounded stacks bleed at the start of each of their owner's turns: a gear chip first, then a man every turn.
   for (const stack of next.stacks.filter((s) => s.owner === next.current)) {
     if (!isCutOff(next, stack)) {
@@ -1117,14 +1102,14 @@ export function endTurn(state) {
   for (const stack of next.stacks) {
     if (stack.owner === next.current) {
       stack.moved = 0;
-      stack.rail = 0;
+      stack.motor = 0;
       stack.halted = false;
       stack.stalled = false;
       stack.fought = false;
     }
   }
   next.recruits[ender] = 0;
-  next.recruits[next.current] = recruitsFor(next, next.current);
+  next.recruits[next.current] = recruitsFor(next);
   next.log.push(`Turn ${next.turn}: Player ${next.current} (${next.recruits[next.current]} recruits to muster)`);
   return next;
 }

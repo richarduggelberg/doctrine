@@ -32,7 +32,7 @@
     "FFFFFFFFFFFFFFFFFFFFFGGGG",
     "FFFFFFFFFFFFFFFFFFFFFGGGG"
   ],
-  "owners": {"F":"A","G":"B"},
+  "owners": {"F":"B","G":"A"},
   "countryNames": {"F":"France","E":"Belgium","L":"Luxembourg","N":"Netherlands","G":"Germany"},
   "terrain": {
     "0,0": "sea", "1,0": "sea", "2,0": "sea", "3,0": "sea", "4,0": "sea",
@@ -115,7 +115,7 @@
     "11,14": 1, "20,14": 1, "13,15": 1, "20,15": 1, "14,16": 1, "15,17": 1, "18,17": 1, "19,17": 1,
     "20,19": 1, "4,20": 2, "18,20": 1, "21,20": 1, "17,21": 1, "23,22": 1, "18,23": 1, "19,24": 1
   },
-  "capitals": {"A":{"col":4,"row":20},"B":{"col":21,"row":6}},
+  "capitals": {"A":{"col":21,"row":6},"B":{"col":4,"row":20}},
   "places": [
     {"name":"Paris","col":4,"row":20,"size":"big"},
     {"name":"Cologne","col":21,"row":6,"size":"big"},
@@ -247,27 +247,27 @@
     {"name":"Lahn","big":false,"hexes":[[24,10],[23,10]]}
   ],
   "stacks": [
-    {"owner":"A","col":19,"row":24,"men":4,"army":"French 1st Army"},
-    {"owner":"A","col":18,"row":23,"men":4,"army":"French 1st Army"},
-    {"owner":"A","col":18,"row":20,"men":4,"army":"French 2nd Army"},
-    {"owner":"A","col":17,"row":21,"men":3,"army":"French 2nd Army"},
-    {"owner":"A","col":15,"row":17,"men":5,"army":"French 3rd Army"},
-    {"owner":"A","col":13,"row":15,"men":3,"army":"French 4th Army"},
-    {"owner":"A","col":14,"row":16,"men":3,"army":"French 4th Army"},
-    {"owner":"A","col":11,"row":13,"men":4,"army":"French 5th Army"},
-    {"owner":"A","col":11,"row":14,"men":4,"army":"French 5th Army"},
-    {"owner":"B","col":18,"row":7,"men":5,"army":"German 1st Army"},
-    {"owner":"B","col":18,"row":6,"men":5,"army":"German 1st Army"},
-    {"owner":"B","col":19,"row":9,"men":4,"army":"German 2nd Army"},
-    {"owner":"B","col":20,"row":9,"men":4,"army":"German 2nd Army"},
-    {"owner":"B","col":20,"row":12,"men":3,"army":"German 3rd Army"},
-    {"owner":"B","col":19,"row":11,"men":3,"army":"German 3rd Army"},
-    {"owner":"B","col":20,"row":14,"men":3,"army":"German 4th Army"},
-    {"owner":"B","col":20,"row":15,"men":3,"army":"German 4th Army"},
-    {"owner":"B","col":18,"row":17,"men":4,"army":"German 5th Army"},
-    {"owner":"B","col":19,"row":17,"men":3,"army":"German 5th Army"},
-    {"owner":"B","col":21,"row":20,"men":4,"army":"German 6th Army"},
-    {"owner":"B","col":20,"row":19,"men":3,"army":"German 6th Army"},
-    {"owner":"B","col":23,"row":22,"men":4,"army":"German 7th Army"}
+    {"owner":"B","col":19,"row":24,"men":4,"army":"French 1st Army"},
+    {"owner":"B","col":18,"row":23,"men":4,"army":"French 1st Army"},
+    {"owner":"B","col":18,"row":20,"men":4,"army":"French 2nd Army"},
+    {"owner":"B","col":17,"row":21,"men":3,"army":"French 2nd Army"},
+    {"owner":"B","col":15,"row":17,"men":5,"army":"French 3rd Army"},
+    {"owner":"B","col":13,"row":15,"men":3,"army":"French 4th Army"},
+    {"owner":"B","col":14,"row":16,"men":3,"army":"French 4th Army"},
+    {"owner":"B","col":11,"row":13,"men":4,"army":"French 5th Army"},
+    {"owner":"B","col":11,"row":14,"men":4,"army":"French 5th Army"},
+    {"owner":"A","col":18,"row":7,"men":5,"army":"German 1st Army"},
+    {"owner":"A","col":18,"row":6,"men":5,"army":"German 1st Army"},
+    {"owner":"A","col":19,"row":9,"men":4,"army":"German 2nd Army"},
+    {"owner":"A","col":20,"row":9,"men":4,"army":"German 2nd Army"},
+    {"owner":"A","col":20,"row":12,"men":3,"army":"German 3rd Army"},
+    {"owner":"A","col":19,"row":11,"men":3,"army":"German 3rd Army"},
+    {"owner":"A","col":20,"row":14,"men":3,"army":"German 4th Army"},
+    {"owner":"A","col":20,"row":15,"men":3,"army":"German 4th Army"},
+    {"owner":"A","col":18,"row":17,"men":4,"army":"German 5th Army"},
+    {"owner":"A","col":19,"row":17,"men":3,"army":"German 5th Army"},
+    {"owner":"A","col":21,"row":20,"men":4,"army":"German 6th Army"},
+    {"owner":"A","col":20,"row":19,"men":3,"army":"German 6th Army"},
+    {"owner":"A","col":23,"row":22,"men":4,"army":"German 7th Army"}
   ]
 }

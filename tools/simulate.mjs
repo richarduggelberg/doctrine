@@ -2,9 +2,9 @@
 import { readFileSync } from 'node:fs';
 import {
   applyPool, applyToStack, assaultInfo, attack, cardIssue, chooseMode, createGame, discardCard, eligibleStacks,
-  endOrder, endTurn, fortification, getStack, improvise, improviseIssue, isFace, legalAttacks, legalMerges, legalMoves,
+  endOrder, endTurn, fortification, getStack, improvise,   improviseIssue, legalAttacks, legalMerges, legalMoves,
   mergeStacks, moveStack, setIssue, placeRecruit, playCard, recruitSites, resolveRetreat, retreatOptions, shell,
-  shellTargets, SHELL_FLOOR, SHELL_TRENCH_FLOOR,
+  shellTargets, HIT_FLOOR, legalPrepared,
 } from '../js/engine.js';
 import { distance, key } from '../js/hex.js';
 
@@ -21,7 +21,7 @@ if (process.env.SUPPORT) [config.support.perStack, config.support.max] = process
 if (process.env.MIRROR) config.doctrine.B = structuredClone(config.doctrine.A);
 // TOWNW=small,big overrides the exhaustion a lost town costs each turn.
 if (process.env.TOWNW) [config.surrender.townWeight, config.surrender.bigTownWeight] = process.env.TOWNW.split(',').map(Number);
-// DOCA / DOCB=aggressive:1,defensive:3,... override a nation's doctrine cards.
+// DOCA / DOCB=aggressive:1,defensive:3,... override a nation's doctrine cards. PREPARE=0 stops the bots preparing assaults.
 for (const side of ['A', 'B']) {
   const spec = process.env[`DOC${side}`];
   if (spec) config.doctrine[side].cards = Object.fromEntries(spec.split(',').map((p) => [p.split(':')[0], Number(p.split(':')[1])]));
@@ -54,25 +54,26 @@ function attackStep(state) {
   let win = null;
   for (const stack of stacks) {
     for (const target of legalAttacks(state, stack.id)) {
-      const info = assaultInfo(state, stack, target, a.fx);
+      const info = assaultInfo(state, stack, target);
       if (!info.wins) continue;
       const score = -info.cost * 10 + target.men - info.attackStrength + info.defenseStrength;
       if (!win || score > win.score) win = { stack, target, score };
     }
   }
   if (win) {
-    const next = attack(state, win.stack.id, win.target.id);
+    const prepared = process.env.PREPARE !== '0' && legalPrepared(state, win.stack.id).some((t) => t.id === win.target.id);
+    const next = attack(state, win.stack.id, win.target.id, prepared);
     return next.pending ? decide(next) : next;
   }
   if (process.env.SHELL !== '0') {
     let plan = null;
     for (const stack of stacks) {
       for (const target of legalAttacks(state, stack.id)) {
-        const info = assaultInfo(state, stack, target, a.fx);
-        const chips = Math.max(0, (state.defense[key(target.col, target.row)] ?? 0) - SHELL_TRENCH_FLOOR);
-        const men = Math.max(0, target.men - SHELL_FLOOR);
+        const info = assaultInfo(state, stack, target);
+        const chips = state.defense[key(target.col, target.row)] ?? 0;
+        const men = Math.max(0, target.men - HIT_FLOOR);
         const need = info.defenseStrength - info.attackStrength + 1;
-        const cost = Math.min(need, chips) + Math.max(0, need - chips) * a.manCost;
+        const cost = need * a.shellCost;
         if (need > chips + men || cost + a.attackCost > a.points || stack.men <= 1) continue;
         const shooter = ownAdjacent(state, target).find((s) => s.id !== stack.id && shellTargets(state, s.id).some((t) => t.id === target.id));
         if (shooter && (!plan || cost < plan.cost)) plan = { shooter, target, cost };
@@ -115,10 +116,10 @@ function poolStep(state) {
         if (target && st.men <= 3) return mergeStacks(merging, st.id, target.id);
       }
     }
-    if (a.points >= menu.rail) {
-      const railing = chooseMode(state, 'rail');
-      const target = eligibleStacks(railing).filter((s) => nearestEnemy(state, s) >= 4).sort((x, y) => y.men - x.men)[0];
-      if (target) return applyToStack(railing, target.id);
+    if (a.points >= menu.motor) {
+      const motorizing = chooseMode(state, 'motor');
+      const target = eligibleStacks(motorizing).filter((s) => nearestEnemy(state, s) >= 4).sort((x, y) => y.men - x.men)[0];
+      if (target) return applyToStack(motorizing, target.id);
     }
     if (a.points >= menu.rally) {
       const rallying = chooseMode(state, 'rally');
@@ -148,7 +149,7 @@ function freeMoves(state) {
   const enemyCap = state.capitals[state.current === 'A' ? 'B' : 'A'];
   const offensive = state.hands[state.current].some((c) => c.suit === 'aggressive');
   for (const { id } of state.stacks.filter((s) => s.owner === state.current)) {
-    for (let step = 0; step < state.move + getStack(state, id).rail; step++) {
+    for (let step = 0; step < state.move * 2; step++) {
       const stack = getStack(state, id);
       if (fortification(state, stack.col, stack.row) > 0 && !(offensive && stack.men >= 3)) break;
       const goal = (hex) => (nearestEnemy(state, hex) <= 4 ? nearestEnemy(state, hex) : distance(hex, enemyCap));
@@ -172,7 +173,7 @@ function candidates(state) {
   const pairs = [];
   for (const x of process.env.PAIRS === '0' ? [] : hand) {
     for (const y of hand) {
-      if (x.uid < y.uid && x.suit === y.suit && !isFace(x.rank) && !isFace(y.rank) && setIssue(state, [x, y]) === null) {
+      if (x.uid < y.uid && x.suit === y.suit && setIssue(state, [x, y]) === null) {
         pairs.push([x.uid, y.uid]);
       }
     }
@@ -234,7 +235,7 @@ function playOrders(state, suits) {
   return state;
 }
 
-// Fight first (Offensive orders, with the stacks already in contact), then rail and walk the rest forward, then play
+// Fight first (Offensive orders, with the stacks already in contact), then motorize and walk the rest forward, then play
 // the other orders (so a stack that just walked up can dig in).
 function takeTurn(state) {
   state = playOrders(musterRecruits(state), ['aggressive']);
@@ -268,7 +269,7 @@ for (let seed = 1; seed <= games; seed++) {
 
 // STATS=1 prints how often each kind of event occurred across all games.
 if (process.env.STATS) {
-  const kinds = ['moved', 'Trench built', 'digs in', 'rallies', 'merges', 'splits', 'rail', 'relief',
+  const kinds = ['moved', 'Trench built', 'digs in', 'rallies', 'merges', 'splits', 'motorized', 'relief',
       'recruit', 'retreats', 'pocketed', 'assaults', 'grinds down', 'shells the trenches', ': -1 man', 'advances'];
   const lines = results.flatMap((r) => r.log);
   console.log(Object.fromEntries(kinds.map((k) => [k, lines.filter((l) => l.includes(k)).length])));

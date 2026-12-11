@@ -103,7 +103,7 @@ const COUNTRIES = {
   N: { name: 'Netherlands', polygon: [[3.37, 51.38], [3.0, 53.0], ...rev(NG), ...rev(BN)], label: [5.3, 52.05] },
   G: { name: 'Germany', polygon: [...NG, [9.5, 53.0], [9.5, 46.5], [7.0, 46.5], ...rev(FG), ...LG, ...BG], label: [7.6, 49.3] },
 };
-const OWNERS = { F: 'A', G: 'B' }; // France is Player A, Germany Player B; the rest is neutral ground
+const OWNERS = { F: 'B', G: 'A' }; // Germany is Player A (moves first), France Player B; the rest is neutral ground
 
 // ---------------------------------------------------------------- terrain areas (first match wins, top down)
 const MOUNTAINS = [
@@ -215,7 +215,7 @@ const PLACES = [
   ['Sarreguemines', 7.07, 49.11, []], ['Zweibrucken', 7.37, 49.25, []], ['Tienen', 4.94, 50.81, []],
   ['Mirecourt', 6.13, 48.3, []], ['Arlon', 5.81, 49.68, []],
 ];
-const CAPITALS = { A: 'Paris', B: 'Cologne' };
+const CAPITALS = { A: 'Cologne', B: 'Paris' };
 
 // ================================================================ build
 const key = (col, row) => `${col},${row}`;
@@ -371,20 +371,20 @@ const capitals = Object.fromEntries(
 const MEN_PER_CHIP = 30000;
 const MAX_STACK = 5;
 const ARMIES = [
-  { owner: 'A', army: 'French 1st Army', chips: 8, at: [6.45, 48.25] }, // Epinal, the Vosges
-  { owner: 'A', army: 'French 2nd Army', chips: 7, at: [6.2, 48.8] }, // Nancy
-  { owner: 'A', army: 'French 3rd Army', chips: 5, at: [5.45, 49.2] }, // Verdun
-  { owner: 'A', army: 'French 4th Army', chips: 6, at: [4.95, 49.55] }, // Sedan, Stenay
-  { owner: 'A', army: 'French 5th Army', chips: 8, at: [4.3, 49.85] }, // Hirson, Mezieres
-  { owner: 'B', army: 'German 1st Army', chips: 10, at: [6.3, 50.9] }, // Aachen
-  { owner: 'B', army: 'German 2nd Army', chips: 8, at: [6.75, 50.5] }, // Monschau, northern Eifel
-  { owner: 'B', army: 'German 3rd Army', chips: 6, at: [6.75, 50.1] }, // Eifel
-  { owner: 'B', army: 'German 4th Army', chips: 6, at: [6.8, 49.7] }, // Trier
-  { owner: 'B', army: 'German 5th Army', chips: 7, at: [6.5, 49.3] }, // Thionville, Metz
-  { owner: 'B', army: 'German 6th Army', chips: 7, at: [7.0, 48.85] }, // Lorraine, Saarburg
-  { owner: 'B', army: 'German 7th Army', chips: 4, at: [7.7, 48.5] }, // Strasbourg, Alsace
+  { owner: 'B', army: 'French 1st Army', chips: 8, at: [6.45, 48.25] }, // Epinal, the Vosges
+  { owner: 'B', army: 'French 2nd Army', chips: 7, at: [6.2, 48.8] }, // Nancy
+  { owner: 'B', army: 'French 3rd Army', chips: 5, at: [5.45, 49.2] }, // Verdun
+  { owner: 'B', army: 'French 4th Army', chips: 6, at: [4.95, 49.55] }, // Sedan, Stenay
+  { owner: 'B', army: 'French 5th Army', chips: 8, at: [4.3, 49.85] }, // Hirson, Mezieres
+  { owner: 'A', army: 'German 1st Army', chips: 10, at: [6.3, 50.9] }, // Aachen
+  { owner: 'A', army: 'German 2nd Army', chips: 8, at: [6.75, 50.5] }, // Monschau, northern Eifel
+  { owner: 'A', army: 'German 3rd Army', chips: 6, at: [6.75, 50.1] }, // Eifel
+  { owner: 'A', army: 'German 4th Army', chips: 6, at: [6.8, 49.7] }, // Trier
+  { owner: 'A', army: 'German 5th Army', chips: 7, at: [6.5, 49.3] }, // Thionville, Metz
+  { owner: 'A', army: 'German 6th Army', chips: 7, at: [7.0, 48.85] }, // Lorraine, Saarburg
+  { owner: 'A', army: 'German 7th Army', chips: 4, at: [7.7, 48.5] }, // Strasbourg, Alsace
 ];
-const HOME = { A: 'F', B: 'G' };
+const HOME = { A: 'G', B: 'F' };
 const stacks = [];
 const taken = new Set();
 for (const { owner, army, chips, at } of ARMIES) {

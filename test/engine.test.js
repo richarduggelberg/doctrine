@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   applyPool, applyToStack, attack, breakScore, cardIssue, chooseMode, countryAt, createGame, discardCard, eligibleStacks, endOrder,
-  endTurn, featuresAt, fortification, frontOwners, improvise, improviseIssue, inBounds, inEnemyZoc, isCutOff, legalAttacks, legalMerges, legalMoves, legalSplits,
-  mergeStacks, moveStack, orderTier, setIssue, playCard, resolveRetreat, retreatOptions, shell, shellCost,
+  endTurn, featuresAt, fortification, frontOwners, improvise, improviseIssue, inBounds, inEnemyZoc, isCutOff, legalAttacks, legalMerges, legalMoves, legalPrepared, legalSplits,
+  mergeStacks, moveStack, cardValue, setIssue, playCard, resolveRetreat, retreatOptions, shell, shellCost,
   shellTargets, splitStack, placeRecruit, recruitSites, recruitsFor,
   stackAt, strength, support, terrainAt, terrainBonus, territoryOf, townsLost,
 } from '../js/engine.js';
@@ -64,8 +64,8 @@ function duel(a, b, terrain = {}) {
   );
 }
 
-// Player A's weakest Offensive: a 2 under a level 1 doctrine is tier 0, an attack with no bonus points.
-const bare = (state) => play(setDoctrine(state, 'A', { aggressive: 1 }), 'S', 2);
+// Player A's weakest Offensive: a 2 with no doctrine is worth 1 point, just enough for one attack.
+const bare = (state) => play(setDoctrine(state, 'A', { aggressive: 0 }), 'S', 2);
 const fight = (a, b, terrain = {}) => attack(bare(duel(a, b, terrain)), 'A1', 'B1');
 
 // A duel with an empty hex between the stacks: B1 at (4,2).
@@ -79,6 +79,15 @@ function gapDuel(a, b) {
 function duelWithReserve(a, b) {
   const state = duel(a, b);
   state.stacks.push({ id: 'B9', owner: 'B', col: 6, row: 0,   men: 3, gear: 0, spent: false });
+  return state;
+}
+
+// Surround B1 at (2,2) with 1-man stacks of A, so it has no hex to retreat to.
+function boxIn(state) {
+  for (const n of neighbors(2, 2)) {
+    if ((n.col === 1 && n.row === 2) || !inBounds(state, n.col, n.row)) continue;
+    state.stacks.push({ id: `F${n.col}${n.row}`, owner: 'A', col: n.col, row: n.row, men: 1, gear: 0 });
+  }
   return state;
 }
 
@@ -135,82 +144,36 @@ test('attacking needs an Offensive card, but moving does not', () => {
   assert.ok(legalMoves(state, 'A1').length > 0);
 });
 
-test('rank bands and the doctrine shift set the tier; doctrine can lift a card above its band', () => {
+test('rank values and the doctrine shift set a card\'s points; doctrine only ever adds', () => {
   const state = duel(3, 4);
-  const tiers = (owner, suit) => [2, 4, 5, 7, 8, 10, 11, 13, 14].map((r) => orderTier(state, owner, suit, r));
-  // A has 3 aggressive cards (+1), 2 reorganizational (0), 1 defensive (-1) and no willingness (-2).
-  assert.deepEqual(tiers('A', 'aggressive'), [1, 1, 2, 2, 3, 3, 4, 4, 5]);
-  assert.deepEqual(tiers('A', 'reorganizational'), [0, 0, 1, 1, 2, 2, 3, 3, 4]);
-  assert.deepEqual(tiers('A', 'defensive'), [0, 0, 0, 0, 1, 1, 2, 2, 3]);
-  assert.deepEqual(tiers('B', 'aggressive'), [0, 0, 0, 0, 0, 0, 1, 1, 2], 'no doctrine: tiers are clamped at 0');
-  assert.equal(play(state, 'S', 9).active.points, 5); // an 8-10 under level 3 plays as a face card (tier 3)
-  assert.equal(play(state, 'S', 3).active.points, 3);
-  assert.equal(play(endTurn(state), 'S', 9).active.points, 1, 'the lowest tier still has 1 point');
-  assert.equal(play(setDoctrine(state, 'A', { aggressive: 9 }), 'S', 9).active.points, 5, 'level is capped');
+  const values = (owner, suit) => [2, 10, 11, 13, 14].map((r) => cardValue(state, owner, suit, r));
+  // A has 3 aggressive cards (+3), 2 reorganizational (+2), 1 defensive (+1) and no willingness (+0).
+  assert.deepEqual(values('A', 'aggressive'), [4, 4, 5, 5, 6]);
+  assert.deepEqual(values('A', 'reorganizational'), [3, 3, 4, 4, 5]);
+  assert.deepEqual(values('A', 'defensive'), [2, 2, 3, 3, 4]);
+  assert.deepEqual(values('B', 'aggressive'), [1, 1, 2, 2, 3], 'no doctrine: the plain rank values');
+  assert.equal(play(state, 'S', 9).active.points, 4); // a number card under level 3 is worth 4
+  assert.equal(play(state, 'S', 14).active.points, 6);
+  assert.equal(play(endTurn(state), 'S', 9).active.points, 1, 'the lowest value is still 1 point');
+  assert.equal(play(setDoctrine(state, 'A', { aggressive: 9 }), 'S', 9).active.points, 4, 'level is capped');
+  const king = play(state, 'S', 13).active;
+  assert.equal(king.name, 'Offensive', 'face cards have no ability, only a higher value');
+  assert.deepEqual([king.attackCost, king.shellCost], [1, 2]);
 });
 
-test('same-suit cards played as a set add their points, plus 1 per card beyond the first; faces lose their abilities', () => {
+test('same-suit cards played as a set add their points, plus 1 per card beyond the first', () => {
   const state = duel(3, 3);
   const pair = playSet(state, 'S', 2, 3);
-  assert.equal(pair.active.points, 7, '3 + 3 for the cards, +1 for the pair');
+  assert.equal(pair.active.points, 9, '4 + 4 for the cards, +1 for the pair');
   assert.equal(pair.played, 1, 'one order');
-  assert.equal(playSet(state, 'S', 2, 3, 5).active.points, 12, '3 + 3 + 4, +2 for three cards');
-  const faces = playSet(state, 'S', 11, 4);
-  assert.equal(faces.active.points, 10, 'a face counts as its tier: 6 + 3, +1');
-  assert.equal(faces.active.name, 'Offensive', 'its ability is lost');
-  assert.equal(faces.active.fx.ignoreTrenches, undefined);
+  assert.equal(playSet(state, 'S', 2, 3, 5).active.points, 14, '4 + 4 + 4, +2 for three cards');
+  assert.equal(playSet(state, 'S', 11, 4).active.points, 10, 'a face counts for its value: 5 + 4, +1');
   const defence = playSet(endTurn(state), 'C', 2, 3).active;
-  assert.deepEqual([defence.points, defence.values.limit], [5, 2], 'points add up; the trench limit is the strongest card\'s');
+  assert.deepEqual([defence.points, defence.values.limit], [9, 3], 'points add up; the trench limit follows doctrine');
   const mixed = give(give(state, 'S', 2), 'C', 3);
   const hand = mixed.hands.A;
   assert.match(setIssue(mixed, hand.slice(-2)), /same suit/);
   assert.throws(() => playCard(mixed, hand.at(-2).uid, hand.at(-1).uid));
-});
-
-test('face cards add abilities: Offensive Surprise, No quarter and Breakthrough', () => {
-  // Surprise: trench chips do not count for the defender's strength.
-  const dug = duel(5, 3);
-  dug.defense['2,2'] = 2;
-  const tie = attack(play(dug, 'S', 6), 'A1', 'B1'); // 5 against 3 + 2 trenches is a tie: a grind
-  assert.equal(tie.pending, null);
-  assert.deepEqual(tie.stacks.map((s) => s.men), [4, 3], 'the chip goes first: the defender keeps its men');
-  assert.equal(tie.defense['2,2'], 1, 'a grind strips a trench chip');
-  const surprised = attack(play(dug, 'S', 11), 'A1', 'B1');
-  assert.equal(surprised.pending.winnerId, 'A1');
-  assert.equal(surprised.stacks[0].men, 3, 'an assault always costs 2 men');
-  // No quarter: a beaten defender cannot retreat, so it is destroyed.
-  assert.ok(retreatOptions(attack(play(duelWithReserve(5, 3), 'S', 5), 'A1', 'B1')).length > 0);
-  const noQuarter = attack(play(duelWithReserve(5, 3), 'S', 13), 'A1', 'B1');
-  assert.equal(noQuarter.pending, null);
-  assert.equal(noQuarter.stacks.find((s) => s.id === 'B1'), undefined);
-  // Breakthrough: the beaten defender loses a man more.
-  const advance = (card) => {
-    const won = attack(play(duelWithReserve(6, 4), 'S', card), 'A1', 'B1');
-    const [hex] = retreatOptions(won);
-    return resolveRetreat(won, hex.col, hex.row);
-  };
-  const normal = advance(5);
-  assert.equal(normal.stacks.find((s) => s.id === 'B1').men, 3);
-  const through = advance(14);
-  assert.equal(through.stacks.find((s) => s.id === 'B1').men, 2);
-  // Combined arms: attacks are free and shelled men cost 1 point.
-  const combined = play(duel(3, 3), 'S', 12).active;
-  assert.deepEqual([combined.attackCost, combined.manCost], [0, 1]);
-});
-
-test('face cards add abilities for the other suits', () => {
-  const b = endTurn(duel(3, 3)); // Player B: 3 defensive (+1), 2 willingness (0), 1 reorganizational (-1)
-  assert.equal(play(b, 'C', 11).elastic.B, true, 'Elastic defence at once');
-  assert.ok(play(b, 'C', 12).defense['2,2'] === 1, 'Reserves entrenches the stack facing the enemy');
-  const wall = play(b, 'C', 13).active;
-  assert.deepEqual([wall.values.points, wall.values.limit], [5, 4], 'Iron wall: +1 point, one deeper trenches');
-  assert.equal(applyToStack(chooseMode(play(duel(3, 3), 'D', 11), 'rail'), 'A1').stacks[0].rail, 6, 'Rail net');
-  assert.equal(play(duel(3, 3), 'D', 12).active.points, 5, 'Staff work: 3 points + 2');
-  const tired = structuredClone(b);
-  tired.exhaustion.B = 6;
-  assert.equal(applyPool(play(tired, 'H', 12), 'relief').exhaustion.B, 3, 'Relief effort removes 3');
-  assert.equal(applyPool(play(tired, 'H', 11), 'relief').exhaustion.B, 4, 'War bonds removes 2');
-  assert.equal(chooseMode(play(b, 'H', 13), 'recruit').active.menu.recruit, 1, 'Conscription');
 });
 
 test('an Offensive card needs a stack that can attack an adjacent enemy', () => {
@@ -267,14 +230,14 @@ test('one move can cover the whole walk: every hex within reach is a destination
   assert.equal(moveStack(gapDuel(3, 3), 'A1', 3, 2).stacks[0].halted, true);
 });
 
-test('Rail adds hexes to a stack\'s walk, but only along its own soil', () => {
+test('motorization lets a stack walk twice, each walk under the usual rules, and nothing else', () => {
   const wide = (stackCol) =>
     createGame(
       {
         cols: 14,
         rows: 5,
         terrain: {},
-        capitals: { A: { col: 0, row: 0 }, B: { col: 13, row: 4 } },
+        capitals: { A: { col: 5, row: 0 }, B: { col: 13, row: 4 } },
         stacks: [
           { owner: 'A', col: stackCol, row: 2, men: 3 },
           { owner: 'B', col: 13, row: 2, men: 3 },
@@ -282,32 +245,41 @@ test('Rail adds hexes to a stack\'s walk, but only along its own soil', () => {
       },
       config,
     ); // borderCol 6: columns 0-6 are A's
-  const railed = (s) => applyToStack(chooseMode(play(s, 'D', 2), 'rail'), 'A1');
-  let state = railed(wide(0));
-  assert.equal(state.stacks[0].rail, 4);
-  const reach = legalMoves(state, 'A1');
-  assert.equal(Math.max(...reach.map((h) => h.dist)), 6, '2 hexes of walking + 4 of rail');
-  assert.ok(reach.every((h) => h.col <= 6), 'rail never leaves home soil');
-  state = moveStack(state, 'A1', 6, 2);
-  assert.equal(state.stacks[0].moved, 6);
-  assert.deepEqual(legalMoves(state, 'A1'), []);
-  // Near the border only the ordinary 2-hex walk crosses it.
-  const edge = legalMoves(railed(wide(5)), 'A1');
-  assert.ok(edge.some((h) => h.col === 7 && h.dist === 2), 'the plain walk still crosses the border');
-  assert.ok(edge.every((h) => h.col <= 6 || h.dist <= 2), 'no rail beyond the border');
-  assert.ok(edge.some((h) => h.col === 0 && h.dist === 5), 'rail runs deep on home soil');
-  // A stack standing on foreign soil gets no rail benefit.
-  const abroad = railed(wide(5));
-  abroad.stacks[0].col = 8;
-  assert.ok(legalMoves(abroad, 'A1').every((h) => h.dist <= 2));
-  assert.throws(() => play(wide(8), 'D', 2), /No stack/, 'no rail for a stack abroad');
+  const motorized = (s) => applyToStack(chooseMode(play(s, 'D', 2), 'motor'), 'A1');
+  let state = motorized(wide(0));
+  assert.equal(state.stacks[0].motor, 2);
+  assert.ok(legalMoves(state, 'A1').every((h) => h.dist <= 2), 'the first walk is an ordinary 2 hexes');
+  state = moveStack(state, 'A1', 2, 2);
+  assert.equal(state.stacks[0].motor, 1, 'the first walk is over: the second begins');
+  assert.equal(Math.max(...legalMoves(state, 'A1').map((h) => h.dist)), 2, 'a fresh 2 hexes');
+  state = moveStack(state, 'A1', 4, 2);
+  assert.deepEqual(legalMoves(state, 'A1'), [], 'two walks are all it gets');
+  // It works on foreign soil too, and may cross the border.
+  const abroad = motorized(wide(8));
+  assert.ok(legalMoves(abroad, 'A1').length > 0);
+  assert.equal(moveStack(moveStack(abroad, 'A1', 10, 2), 'A1', 12, 2).stacks[0].col, 12);
+  // A short first walk may be continued before the second starts.
+  const short = moveStack(moveStack(motorized(wide(0)), 'A1', 1, 2), 'A1', 2, 2);
+  assert.equal(short.stacks[0].motor, 1, 'two single steps use up the first walk');
+  assert.equal(short.stacks[0].moved, 0);
+  // It is the stack's action: no attacking, merging or splitting, and no motorizing a stack that already acted.
+  let fresh = duel(3, 3);
+  fresh = applyToStack(chooseMode(play(fresh, 'D', 2), 'motor'), 'A1');
+  assert.equal(fresh.active.points, 2);
+  assert.deepEqual(eligibleStacks(fresh), [], 'A1 is already motorized');
+  assert.throws(() => applyToStack(fresh, 'A1'));
+  assert.throws(() => play(endOrder(fresh), 'S', 5), /No stack/, 'a motorized stack cannot attack');
+  const again = chooseMode(play(endOrder(fresh), 'D', 2), 'split');
+  assert.deepEqual(legalSplits(again, 'A1'), [], 'nor split');
+  assert.deepEqual(eligibleStacks(chooseMode(play(moveStack(wide(0), 'A1', 1, 2), 'D', 2), 'motor')), [], 'a stack that walked cannot be motorized');
+  assert.equal(endTurn(endTurn(fresh)).stacks[0].motor, 0, 'it lasts one turn');
 });
 
-test('entering a hex with terrain or trench chips ends the walk, unless the stack has rail', () => {
+test('entering a hex with terrain or trench chips ends a walk, but a motorized stack starts its second', () => {
   const hilly = () => {
     const state = duel(3, 3, { '2,2': 'hills' });
     state.borderCol = 3;
-    state.stacks[1].col = 4;
+    state.stacks[1].col = 5;
     return state;
   };
   const onHills = moveStack(hilly(), 'A1', 2, 2);
@@ -319,20 +291,21 @@ test('entering a hex with terrain or trench chips ends the walk, unless the stac
   const clear = moveStack(gapDuel(3, 3), 'A1', 2, 2);
   assert.equal(clear.stacks[0].stalled, false);
   assert.ok(legalMoves(clear, 'A1').length > 0, 'clear ground leaves the second hex');
-  // Rail runs through rough ground on home soil, even if the stack already stopped on it.
-  const railed = applyToStack(chooseMode(play(hilly(), 'D', 2), 'rail'), 'A1');
-  assert.ok(legalMoves(moveStack(railed, 'A1', 2, 2), 'A1').length > 0);
-  const stopped = applyToStack(chooseMode(play(moveStack(hilly(), 'A1', 2, 2), 'D', 2), 'rail'), 'A1');
-  assert.ok(legalMoves(stopped, 'A1').length > 0);
+  const motorized = applyToStack(chooseMode(play(hilly(), 'D', 2), 'motor'), 'A1');
+  const second = moveStack(motorized, 'A1', 2, 2);
+  assert.equal(second.stacks[0].stalled, false);
+  assert.ok(legalMoves(second, 'A1').some((h) => h.dist === 2), 'a new walk, from the hills');
 });
 
-test('rail can be given to a stack only once per turn', () => {
-  let state = chooseMode(play(duel(3, 3), 'D', 8), 'rail'); // 2 points
-  assert.deepEqual(eligibleStacks(state).map((s) => s.id), ['A1']);
-  state = applyToStack(state, 'A1');
-  assert.equal(state.active.points, 1);
-  assert.deepEqual(eligibleStacks(state), [], 'A1 already has rail');
-  assert.throws(() => applyToStack(state, 'A1'));
+test('a motorized stack that halts in an enemy zone starts a second walk that can only step out', () => {
+  const state = applyToStack(chooseMode(play(gapDuel(3, 3), 'D', 2), 'motor'), 'A1'); // A1 (1,2), B1 (4,2)
+  const halted = moveStack(state, 'A1', 3, 2);
+  assert.equal(halted.stacks[0].motor, 1);
+  assert.equal(halted.stacks[0].halted, false);
+  const out = legalMoves(halted, 'A1');
+  const first = out.filter((h) => h.dist === 1);
+  assert.ok(first.length > 0 && first.every((h) => !inEnemyZoc(halted, 'A', h.col, h.row)), 'the first step must leave the zone');
+  assert.ok(!inEnemyZoc(moveStack(halted, 'A1', first[0].col, first[0].row), 'A', first[0].col, first[0].row));
 });
 
 test('plays per turn are not capped: every card in hand can be played', () => {
@@ -352,7 +325,7 @@ test('cancelling an unused order refunds the card and the play', () => {
 });
 
 test('terrain and trenches add to defense; a tie is no assault but can be ground', () => {
-  assert.equal(bare(duel(3, 3)).active.points, 1, 'a tier-0 order still has 1 point: enough to grind an even fight');
+  assert.equal(bare(duel(3, 3)).active.points, 1, 'the lowest value still has 1 point: enough to grind an even fight');
   const tie = attack(play(duel(3, 3), 'S', 6), 'A1', 'B1');
   assert.equal(tie.pending, null, 'a tie is a grind, not an assault');
   assert.deepEqual(tie.stacks.map((s) => [s.men, s.col]), [[2, 1], [2, 2]]);
@@ -429,9 +402,9 @@ test('experience never exceeds men: it is capped when gained and shed when men a
   // Rally cannot lift gear above men.
   const full = duel(2, 2);
   full.stacks[0].gear = 2;
-  assert.throws(() => applyToStack(chooseMode(play(full, 'D', 5), 'rally'), 'A1'));
+  assert.throws(() => applyToStack(chooseMode(play(full, 'D', 14), 'rally'), 'A1'));
   full.stacks[0].gear = 1;
-  assert.equal(applyToStack(chooseMode(play(full, 'D', 5), 'rally'), 'A1').stacks[0].gear, 2);
+  assert.equal(applyToStack(chooseMode(play(full, 'D', 14), 'rally'), 'A1').stacks[0].gear, 2);
 });
 
 test('a retreat costs gear before men', () => {
@@ -444,23 +417,13 @@ test('a retreat costs gear before men', () => {
 });
 
 test('a defender with nowhere to retreat is destroyed; a lone man retreats for free; destroyed stacks vanish', () => {
-  const held = attack(play(duelWithReserve(5, 3), 'S', 13), 'A1', 'B1'); // No quarter pockets it
-  assert.equal(held.pending, null);
-  assert.equal(held.stacks.find((s) => s.id === 'B1'), undefined);
-  assert.deepEqual([held.stacks[0].col, held.stacks[0].row], [2, 2], 'the attacker takes the hex');
-  assert.equal(held.stacks[0].gear, 1);
-  assert.equal(held.casualties.B, 3);
-
-  // Every exit held by a stack: destroyed too.
-  const boxed = bare(duelWithReserve(9, 3));
-  for (const n of neighbors(2, 2)) {
-    if ((n.col === 1 && n.row === 2) || !inBounds(boxed, n.col, n.row)) continue;
-    boxed.stacks.push({ id: `F${n.col}${n.row}`, owner: 'A', col: n.col, row: n.row, men: 1, gear: 0 });
-  }
-  const crushed = attack(boxed, 'A1', 'B1');
+  // Every exit held by a stack: destroyed.
+  const crushed = attack(bare(boxIn(duelWithReserve(9, 3))), 'A1', 'B1');
   assert.equal(crushed.pending, null);
   assert.equal(crushed.stacks.find((s) => s.id === 'B1'), undefined);
-
+  assert.deepEqual([crushed.stacks[0].col, crushed.stacks[0].row], [2, 2], 'the attacker takes the hex');
+  assert.equal(crushed.stacks[0].gear, 1);
+  assert.equal(crushed.casualties.B, 3);
   // A lone man with no gear retreats at no cost.
   const lone = attack(bare(duelWithReserve(5, 1)), 'A1', 'B1');
   const [exit] = retreatOptions(lone);
@@ -506,6 +469,31 @@ test('other actions are blocked while a battle awaits a decision', () => {
   assert.throws(() => attack(state, 'A1', 'B1'));
 });
 
+test('a routed stack costs its nation a flat 3 exhaustion, whatever the attacker paid in men', () => {
+  const won = attack(bare(duelWithReserve(5, 3)), 'A1', 'B1');
+  assert.deepEqual([won.exhaustion.A, won.exhaustion.B], [0, 3]);
+  assert.equal(won.casualties.A, 2);
+  const pocketed = attack(bare(boxIn(duelWithReserve(5, 3))), 'A1', 'B1');
+  assert.equal(pocketed.exhaustion.B, 3, 'a destroyed stack is routed too');
+  const ground = attack(bare(duelWithReserve(3, 3)), 'A1', 'B1');
+  assert.deepEqual([ground.exhaustion.A, ground.exhaustion.B], [0, 0], 'a grind routs nobody');
+});
+
+test('a prepared assault costs 3 points in all and the attacker 1 man instead of 2; the rout is still 3', () => {
+  const ace = (state) => play(setDoctrine(state, 'A', { aggressive: 0 }), 'S', 14); // an ace is 3 points here
+  const ready = ace(duelWithReserve(5, 3));
+  assert.deepEqual(legalPrepared(ready, 'A1').map((s) => s.id), ['B1']);
+  const won = attack(ready, 'A1', 'B1', true);
+  assert.deepEqual([won.casualties.A, won.exhaustion.B, won.active.points], [1, 3, 0]);
+  assert.ok(won.pending, 'the loser still retreats');
+  assert.equal(attack(ready, 'A1', 'B1').casualties.A, 2, 'a plain assault still costs 2 men');
+  // Not enough points, or no win: a prepared assault is not on offer.
+  assert.deepEqual(legalPrepared(bare(duelWithReserve(5, 3)), 'A1'), []);
+  assert.throws(() => attack(bare(duelWithReserve(5, 3)), 'A1', 'B1', true), /Illegal prepared attack/);
+  const tie = ace(duelWithReserve(4, 4));
+  assert.deepEqual(legalPrepared(tie, 'A1'), [], 'a grind cannot be prepared');
+});
+
 test('a stack that fought cannot walk any more, and a stack that walked cannot fight', () => {
   const fought = attack(bare(duelWithReserve(5, 3)), 'A1', 'B1');
   const [hex] = retreatOptions(fought);
@@ -518,7 +506,7 @@ test('a stack that fought cannot walk any more, and a stack that walked cannot f
 });
 
 test('a failed attack grinds 1 for 1 and nobody moves; an assault costs only the attacker men', () => {
-  assert.equal(bare(duel(4, 3)).active.points, 1, 'a tier-0 order has 1 point');
+  assert.equal(bare(duel(4, 3)).active.points, 1, 'a 1-point order');
   const ground = attack(play(duel(4, 4), 'S', 6), 'A1', 'B1'); // a tie
   assert.deepEqual(ground.stacks.map((s) => s.men), [3, 3]);
   assert.equal(ground.active, null, 'nobody is left to attack: the order ends');
@@ -530,7 +518,7 @@ test('a failed attack grinds 1 for 1 and nobody moves; an assault costs only the
   assert.deepEqual([strong.stacks[0].men, strong.stacks.find((s) => s.id === 'B1').men], [3, 4], 'only the attacker pays');
 });
 
-test('every attack costs 1 point (none with Combined arms); one stack attacks only once', () => {
+test('every attack costs 1 point; one stack attacks only once', () => {
   const state = createGame(
     {
       cols: 7,
@@ -546,7 +534,7 @@ test('every attack costs 1 point (none with Combined arms); one stack attacks on
     },
     config,
   );
-  let s = attack(play(state, 'S', 6), 'A1', 'B1'); // 4 points
+  let s = attack(play(setDoctrine(state, 'A', { aggressive: 1 }), 'S', 14), 'A1', 'B1'); // 4 points
   assert.equal(s.pending.winnerId, 'A1');
   assert.equal(s.active.points, 3);
   const [out] = retreatOptions(s);
@@ -565,37 +553,20 @@ test('every attack costs 1 point (none with Combined arms); one stack attacks on
   const spent = attack(weak, 'A1', 'B1');
   assert.equal(spent.active.points, 0);
   assert.deepEqual(legalAttacks(spent, 'A2'), [], 'no points left for another attack');
-
-  // Combined arms makes attacks free.
-  const free = attack(play(state, 'S', 12), 'A1', 'B1');
-  assert.equal(free.active.points, play(state, 'S', 12).active.points);
 });
 test('Defence spends points on trench chips up to the doctrine limit per hex, or on bracing', () => {
-  let state = endTurn(duel(3, 3)); // Player B: 3 defensive cards: an 8 is tier 3 = 3 points, limit 3
-  state = applyToStack(chooseMode(play(state, 'C', 8), 'trench'), 'B1');
+  let state = setDoctrine(endTurn(duel(3, 3)), 'B', { defensive: 2 }); // Player B: a 2 is worth 3 points, limit 3
+  state = applyToStack(chooseMode(play(state, 'C', 2), 'trench'), 'B1');
   assert.equal(state.defense['2,2'], 1);
   assert.equal(state.active.points, 2);
   const full = applyToStack(applyToStack(state, 'B1'), 'B1');
   assert.equal(full.defense['2,2'], 3, 'all points can be piled on one hex');
   assert.equal(full.active, null, 'the order ends when the points are spent');
   full.played = 0;
-  assert.deepEqual(eligibleStacks(chooseMode(play(full, 'C', 8), 'trench')), [], 'the hex is at the limit');
+  assert.deepEqual(eligibleStacks(chooseMode(play(full, 'C', 13), 'trench')), [], 'the hex is at the limit');
   const lowLevel = chooseMode(play(setDoctrine(duel(3, 3), 'A', { defensive: 0 }), 'C', 2), 'trench'); // limit 1
   lowLevel.defense['1,2'] = 1;
   assert.deepEqual(eligibleStacks(lowLevel), []);
-});
-
-test('Reserves gives every stack facing the enemy a free trench chip, up to the limit', () => {
-  const b = endTurn(duel(3, 3));
-  const far = structuredClone(b);
-  far.stacks.push({ id: 'B8', owner: 'B', col: 6, row: 0, men: 2, gear: 0 });
-  const reserves = play(far, 'C', 12);
-  assert.equal(reserves.defense['2,2'], 1, 'B1 faces A1');
-  assert.equal(reserves.defense['6,0'], undefined, 'B8 does not face anyone');
-  assert.equal(reserves.active.acted, true, 'the effect is spent, so it cannot be cancelled for a refund');
-  const full = structuredClone(far);
-  full.defense['2,2'] = 4;
-  assert.equal(play(full, 'C', 12).defense['2,2'], 4, 'the hex is at the limit');
 });
 
 test('improvising: two same-suit cards make one rank-2 order of any suit', () => {
@@ -604,9 +575,8 @@ test('improvising: two same-suit cards make one rank-2 order of any suit', () =>
   const spy = improvise(given, k.uid, nine.uid, 'aggressive');
   assert.equal(spy.played, 1, 'one play');
   assert.equal(spy.active.kind, 'attack');
-  assert.equal(spy.active.points, 3, 'a rank 2 is tier 0, lifted to tier 1 by the level-3 offensive doctrine');
+  assert.equal(spy.active.points, 4, 'a rank 2 is worth 1, lifted to 4 by the level-3 offensive doctrine');
   assert.equal(spy.hands.A.some((c) => c.uid === k.uid || c.uid === nine.uid), false);
-  assert.equal(spy.active.name, 'Offensive', 'no face ability is carried over');
   assert.equal(spy.active.suit, 'aggressive');
   const done = endOrder(spy);
   assert.equal(done.played, 0, 'cancelling refunds the play');
@@ -626,10 +596,10 @@ test('improvising follows the usual rules', () => {
   noTarget.stacks[0].col = 0; // out of reach of every enemy stack
   assert.match(improviseIssue(noTarget, p, q, 'aggressive'), /No stack/);
   assert.equal(improviseIssue(noTarget, p, q, 'defensive'), null);
-  // The doctrine shift of the chosen suit applies: Player A's level-3 offensive lifts a rank 2 one tier.
+  // The doctrine shift of the chosen suit applies: Player A's level-3 offensive lifts a rank 2 by three points.
   const strong = improvise(pair, p.uid, q.uid, 'aggressive');
   const weak = improvise(setDoctrine(pair, 'A', { aggressive: 0 }), p.uid, q.uid, 'aggressive');
-  assert.equal(strong.active.points, 3);
+  assert.equal(strong.active.points, 4);
   assert.equal(weak.active.points, 1);
 });
 
@@ -652,7 +622,7 @@ test('the front line gives each hex to the nearer side, and none to equidistant 
 });
 
 test('Logistics: merge and split cost 1 point each, rally 2; level sets the pool', () => {
-  const base = createGame(
+  const base = setDoctrine(createGame(
     {
       cols: 7,
       rows: 5,
@@ -665,18 +635,19 @@ test('Logistics: merge and split cost 1 point each, rally 2; level sets the pool
       ],
     },
     config,
-  );
-  assert.equal(play(base, 'D', 5).active.points, 2); // A: 2 reorganizational cards, a 5 is tier 1
-  assert.equal(play(setDoctrine(base, 'A', { reorganizational: 0 }), 'D', 5).active.points, 1);
+  ), 'A', { reorganizational: 0 });
+  assert.equal(play(base, 'D', 11).active.points, 2); // no doctrine: a jack is 2 points
+  assert.equal(play(base, 'D', 2).active.points, 1);
+  assert.equal(play(setDoctrine(base, 'A', { reorganizational: 2 }), 'D', 11).active.points, 4, 'level 2 adds 2');
 
-  const armedMerge = chooseMode(play(base, 'D', 5), 'merge');
+  const armedMerge = chooseMode(play(base, 'D', 11), 'merge');
   assert.deepEqual(legalMerges(armedMerge, 'A1').map((s) => s.id), ['A2']);
   const merged = mergeStacks(armedMerge, 'A2', 'A1');
   assert.equal(merged.stacks.find((s) => s.id === 'A1').men, 7);
   assert.equal(merged.stacks.filter((s) => s.owner === 'A').length, 1);
   assert.equal(merged.active.points, 1, 'the rest of the pool is still usable');
 
-  const armed = chooseMode(play(base, 'D', 5), 'split');
+  const armed = chooseMode(play(base, 'D', 11), 'split');
   const [hex] = legalSplits(armed, 'A1');
   const split = splitStack(armed, 'A1', hex.col, hex.row);
   assert.equal(split.stacks.find((s) => s.id === 'A1').men, 3);
@@ -688,33 +659,33 @@ test('Logistics: merge and split cost 1 point each, rally 2; level sets the pool
   // Experience is split evenly too: the new stack gets the lower half.
   const geared = structuredClone(base);
   geared.stacks[0].gear = 3;
-  const sent = splitStack(chooseMode(play(geared, 'D', 5), 'split'), 'A1', hex.col, hex.row);
+  const sent = splitStack(chooseMode(play(geared, 'D', 11), 'split'), 'A1', hex.col, hex.row);
   assert.equal(stackAt(sent, hex.col, hex.row).gear, 1);
   assert.equal(sent.stacks.find((s) => s.id === 'A1').gear, 2);
 
-  const rallied = applyToStack(chooseMode(play(base, 'D', 5), 'rally'), 'A1');
+  const rallied = applyToStack(chooseMode(play(base, 'D', 11), 'rally'), 'A1');
   assert.equal(rallied.stacks[0].gear, 1);
   assert.equal(rallied.active, null, 'rally costs the whole 2-point pool');
-  assert.throws(() => chooseMode(play(setDoctrine(base, 'A', { reorganizational: 0 }), 'D', 5), 'rally'));
+  assert.throws(() => chooseMode(play(base, 'D', 2), 'rally'));
 });
 
 test('Home Front: relief and recruits scale with doctrine', () => {
-  const state = endTurn(duel(3, 3)); // Player B: willingness 2 = tier 1 for a 5 = 3 points
+  const state = setDoctrine(endTurn(duel(3, 3)), 'B', { willingness: 0 }); // Player B: no doctrine: an Ace is 3 points
   state.exhaustion.B = 1;
-  let front = applyPool(play(state, 'H', 5), 'relief');
+  let front = applyPool(play(state, 'H', 14), 'relief');
   assert.equal(front.exhaustion.B, 0);
   assert.equal(front.active.points, 2);
   front = applyPool(front, 'relief');
   assert.equal(front.exhaustion.B, 0, 'relief cannot go below zero');
   assert.equal(front.active.points, 1);
   assert.throws(() => chooseMode(front, 'recruit'), /Not enough/);
-  const recruit = applyToStack(chooseMode(play(state, 'H', 5), 'recruit'), 'B1');
+  const recruit = applyToStack(chooseMode(play(state, 'H', 14), 'recruit'), 'B1');
   assert.equal(recruit.stacks.find((s) => s.id === 'B1').men, 4);
   assert.equal(recruit.active.points, 1);
-  const away = duel(3, 3);
+  const away = setDoctrine(duel(3, 3), 'A', { willingness: 2 });
   away.stacks[0].col = 3; // A1 on B's side of the border
-  assert.deepEqual(eligibleStacks(chooseMode(play(away, 'H', 5), 'recruit')), [], 'no recruits on enemy ground');
-  assert.equal(play(setDoctrine(state, 'B', { willingness: 0 }), 'H', 5).active.points, 2);
+  assert.deepEqual(eligibleStacks(chooseMode(play(away, 'H', 14), 'recruit')), [], 'no recruits on enemy ground');
+  assert.equal(play(setDoctrine(state, 'B', { willingness: 2 }), 'H', 14).active.points, 5, 'an Ace with level 2 is 5 points');
 });
 
 test('ending a turn draws drawPerTurn cards up to the hand cap, and switches player', () => {
@@ -791,14 +762,13 @@ test('a broken nation only surrenders when its own turn ends, not the enemy\'s',
   assert.equal(state.over.loser, 'B');
 });
 
-test('bloodletting: an assault always costs the attacker 2 men whatever the ground; the defender loses nothing but the ground, unless broken through', () => {
+test('bloodletting: an assault always costs the attacker 2 men whatever the ground; the defender loses nothing but the ground', () => {
   assert.equal(fight(6, 3, { '2,2': 'fortified' }).stacks[0].men, 4);
   assert.equal(fight(6, 1).stacks[0].men, 4, 'open ground costs 2 as well');
   const dug = bare(duel(9, 3, { '2,2': 'rough' }));
   dug.defense['2,2'] = 2;
   assert.equal(attack(dug, 'A1', 'B1').stacks[0].men, 7, 'rough ground and trenches cost no more');
   assert.equal(attack(play(duel(9, 5), 'S', 6), 'A1', 'B1').stacks.find((s) => s.id === 'B1').men, 5);
-  assert.equal(attack(play(duel(9, 5), 'S', 14), 'A1', 'B1').stacks.find((s) => s.id === 'B1').men, 4, 'Breakthrough costs it 1 man');
 });
 
 test('an attacker needs more men than the attack costs, so it cannot destroy itself', () => {
@@ -821,42 +791,38 @@ test('if both nations are wiped out at once, the one that lost more men loses', 
   assert.equal(wipe({ A: 2, B: 5 }).over.loser, 'B');
 });
 
-test('artillery strips trench chips down to 1, then takes men for 2 points each, never below 2 men', () => {
+test('a shell costs 2 points and lands one hit: a trench chip first, then a man, never below 1 man', () => {
   // A second shooter next to B1, since each stack shells only once per turn.
-  const pairOf = (a, b, trenches = 0, rank = 8) => {
+  const pairOf = (a, b, trenches = 0, rank = 14) => {
     const state = duelWithReserve(a, b);
     const spot = neighbors(2, 2).find((h) => inBounds(state, h.col, h.row) && !stackAt(state, h.col, h.row));
     state.stacks.push({ ...structuredClone(state.stacks[0]), id: 'A2', col: spot.col, row: spot.row });
     if (trenches) state.defense['2,2'] = trenches;
-    return play(state, 'S', rank); // an 8 is tier 3 for A: 5 points
+    return play(setDoctrine(state, 'A', { aggressive: 1 }), 'S', rank); // with level 1 an Ace is 4 points for A
   };
   const men = (state, id) => state.stacks.find((s) => s.id === id).men;
-  // Chips go first, 1 point each, without hurting either stack.
+  // Chips go first, 2 points each, without hurting either stack, and the last chip goes too.
   let state = pairOf(5, 4, 2);
   assert.deepEqual(shellTargets(state, 'A1').map((s) => s.id), ['B1']);
   state = shell(state, 'A1', 'B1');
   assert.deepEqual([men(state, 'A1'), state.stacks.find((s) => s.id === 'A1').fought, men(state, 'B1')], [5, true, 4]);
-  assert.deepEqual([state.active.points, state.defense['2,2']], [4, 1]);
+  assert.deepEqual([state.active.points, state.defense['2,2']], [2, 1]);
   assert.deepEqual(shellTargets(state, 'A1'), [], 'a stack shells once');
   assert.throws(() => shell(state, 'A1', 'B1'));
   assert.throws(() => attack(state, 'A1', 'B1'), /Illegal attack/, 'a shooter cannot also assault');
-  // The last chip stays; a man then costs 2 points.
   assert.equal(shellCost(state, state.stacks.find((s) => s.id === 'B1')), 2);
   state = shell(state, 'A2', 'B1');
-  assert.deepEqual([men(state, 'B1'), state.defense['2,2'], state.casualties.B], [3, 1, 1]);
-  assert.equal(state.active, null, 'both shooters have fired: the order ends with points to spare');
-  assert.deepEqual(shellTargets(state, 'A2'), []);
+  assert.deepEqual([men(state, 'B1'), state.defense['2,2'] ?? 0, state.casualties.B], [4, 0, 0]);
+  assert.equal(state.active, null, 'the points are spent, so the order ends');
 
-  // A bare hex goes straight to men, and a stack of 2 men is beyond artillery.
-  const bareHex = pairOf(5, 3, 0, 13); // a king is tier 4: 6 points
-  const once = shell(bareHex, 'A1', 'B1');
-  assert.deepEqual([men(once, 'B1'), once.active.points], [2, 4]);
-  assert.deepEqual(shellTargets(once, 'A2'), []);
-  // Surprise strips 2 chips per point, still leaving 1; Combined arms makes a man cost 1.
-  const surprise = shell(pairOf(5, 4, 4, 11), 'A1', 'B1');
-  assert.deepEqual([surprise.defense['2,2'], surprise.active.points], [2, 5]);
-  const combined = pairOf(5, 4, 0, 12);
-  assert.equal(shellCost(combined, combined.stacks.find((s) => s.id === 'B1')), 1);
+  // A bare hex goes straight to men, for the same 2 points, down to a lone man that only an assault can remove.
+  let bareHex = shell(pairOf(5, 3), 'A1', 'B1');
+  assert.deepEqual([men(bareHex, 'B1'), bareHex.casualties.B, bareHex.active.points], [2, 1, 2]);
+  bareHex = shell(bareHex, 'A2', 'B1');
+  assert.equal(men(bareHex, 'B1'), 1);
+  const lone = shell(pairOf(5, 2), 'A1', 'B1');
+  assert.equal(men(lone, 'B1'), 1);
+  assert.deepEqual(shellTargets(lone, 'A2'), [], 'a lone man is beyond artillery');
   // Shooters must be adjacent.
   const gap = pairOf(5, 4);
   gap.stacks.find((s) => s.id === 'B1').col = 4;
@@ -907,14 +873,16 @@ test('an empty hex keeps at most one trench chip, however the stack left it', ()
   const [out] = retreatOptions(state);
   state = resolveRetreat(state, out.col, out.row);
   assert.equal(state.defense['2,2'], 1);
-  // Destroyed.
-  const wiped = play(duelWithReserve(9, 1), 'S', 13); // No quarter
+  // Destroyed: pocketed with no way out.
+  const wiped = bare(boxIn(duelWithReserve(9, 1)));
   wiped.defense['2,2'] = 3;
   assert.equal(attack(wiped, 'A1', 'B1').defense['2,2'], 1);
 });
 
 test('an attacker that wins an empty hex advances into it at full strength', () => {
-  const state = attack(play(duelWithReserve(6, 1), 'S', 13), 'A1', 'B1'); // B1 dies, A1 advances
+  let state = attack(bare(duelWithReserve(6, 1)), 'A1', 'B1'); // B1 retreats, A1 advances
+  const [out] = retreatOptions(state);
+  state = resolveRetreat(state, out.col, out.row);
   const attacker = state.stacks.find((s) => s.id === 'A1');
   assert.equal(attacker.col, 2);
   assert.equal(strength(state, attacker, false), attacker.men + attacker.gear);
@@ -964,16 +932,16 @@ test('the map is the Western Front: sea along the Channel coast, Paris and Colog
   const state = createGame(map, config);
   assert.equal(state.terrain['0,0'], 'sea');
   assert.ok(!inBounds(state, 0, 0), 'sea hexes cannot be entered');
-  assert.equal(territoryOf(state, 0, 25), 'A');
-  assert.equal(territoryOf(state, state.cols - 1, 25), 'B');
-  assert.ok(state.capitals.B.col > state.capitals.A.col && state.capitals.B.row < state.capitals.A.row);
+  assert.equal(territoryOf(state, 0, 25), 'B');
+  assert.equal(territoryOf(state, state.cols - 1, 25), 'A');
+  assert.ok(state.capitals.A.col > state.capitals.B.col && state.capitals.A.row < state.capitals.B.row);
 });
 
 test('the five countries: France and Germany belong to the players, the rest is neutral', () => {
   const state = createGame(map, config);
   const codes = new Set(state.countries.join('').replace(/~/g, ''));
   assert.deepEqual([...codes].sort(), ['E', 'F', 'G', 'L', 'N']);
-  assert.deepEqual(state.owners, { F: 'A', G: 'B' });
+  assert.deepEqual(state.owners, { F: 'B', G: 'A' });
   for (let row = 0; row < state.rows; row++) {
     for (let col = 0; col < state.cols; col++) {
       const country = countryAt(state, col, row);
@@ -990,16 +958,16 @@ test('the five countries: France and Germany belong to the players, the rest is 
 test('armies start as in August 1914: French and German field armies at home, none in neutral countries', () => {
   const state = createGame(map, config);
   for (const s of state.stacks) {
-    assert.equal(countryAt(state, s.col, s.row), s.owner === 'A' ? 'F' : 'G');
+    assert.equal(countryAt(state, s.col, s.row), s.owner === 'A' ? 'G' : 'F');
     assert.ok(s.army, `${s.id} is a named army`);
   }
   const armies = (owner) => [...new Set(state.stacks.filter((s) => s.owner === owner).map((s) => s.army))];
-  assert.equal(armies('A').length, 5, 'French 1st-5th Armies');
-  assert.equal(armies('B').length, 7, 'German 1st-7th Armies');
+  assert.equal(armies('B').length, 5, 'French 1st-5th Armies');
+  assert.equal(armies('A').length, 7, 'German 1st-7th Armies');
   const soldiers = (owner) =>
     state.stacks.filter((s) => s.owner === owner).reduce((n, s) => n + s.men, 0) * state.menPerChip;
-  assert.ok(soldiers('A') > 900_000 && soldiers('A') < 1_300_000, 'about a million Frenchmen');
-  assert.ok(soldiers('B') > 1_200_000 && soldiers('B') < 1_700_000, 'about 1.4 million Germans');
+  assert.ok(soldiers('B') > 900_000 && soldiers('B') < 1_300_000, 'about a million Frenchmen');
+  assert.ok(soldiers('A') > 1_200_000 && soldiers('A') < 1_700_000, 'about 1.4 million Germans');
 });
 
 test('country borders follow hex edges and rivers run through hex middles', () => {
@@ -1163,6 +1131,15 @@ test('a stack standing on a held town outside enemy zones is supplied by it; one
   assert.equal(isCutOff(queue, queue.stacks[0]), false);
 });
 
+test('a taken town reverts to its home nation as soon as the occupying stack leaves', () => {
+  const taken = moveStack(townGame('city'), 'A1', 2, 2);
+  assert.equal(taken.towns[0].holder, 'A');
+  const left = moveStack(endTurn(endTurn(taken)), 'A1', 1, 2);
+  assert.equal(left.towns[0].holder, 'B', 'nobody stands on it: it is B\'s again');
+  assert.equal(townsLost(left, 'B').length, 0);
+  assert.equal(townsLost(endTurn(left), 'B').length, 0, 'it costs B nothing once vacated');
+});
+
 test('a neutral town is taken by standing on it: it supplies its holder but costs nobody exhaustion', () => {
   const state = createGame(
     { cols: 24, rows: 5, borderCol: 5, terrain: {}, places: [{ col: 10, row: 2, name: 'Far', size: 'small' }],
@@ -1179,6 +1156,8 @@ test('a neutral town is taken by standing on it: it supplies its holder but cost
   unheld.towns[0].holder = null;
   assert.equal(isCutOff(unheld, unheld.stacks[0]), true, 'without the town it is too far from the capital');
   assert.deepEqual(['A', 'B'].map((o) => townsLost(taken, o).length), [0, 0]);
+  const left = moveStack(endTurn(endTurn(taken)), 'A1', 11, 2);
+  assert.equal(left.towns[0].holder, null, 'a neutral town goes back to nobody when vacated');
 });
 
 test('a cut-off stack exerts no zone of control', () => {
@@ -1215,13 +1194,13 @@ function muster() {
   );
 }
 
-test('the Willingness doctrine level sets how many recruits a nation musters each turn', () => {
+test('every nation musters 1 recruit per turn, whatever its doctrine', () => {
   const state = muster();
   const counts = [0, 1, 2, 3].map((level) => recruitsFor(setDoctrine(state, 'A', { willingness: level }), 'A'));
-  assert.deepEqual(counts, [1, 1, 2, 3]);
+  assert.deepEqual(counts, [1, 1, 1, 1]);
   assert.equal(state.recruits.A, 1, 'the first player starts with its recruits');
   assert.equal(state.recruits.B, 0);
-  assert.equal(endTurn(state).recruits.B, 2, 'B has Willingness 2 in the test doctrines');
+  assert.equal(endTurn(state).recruits.B, 1, 'B has Willingness 2 in the test doctrines, and still gets 1');
 });
 
 test('recruits muster as 1-man stacks in empty home towns, and unplaced ones are lost', () => {

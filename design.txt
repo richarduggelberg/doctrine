@@ -1131,3 +1131,99 @@ M10 - PLAYING CARDS, TIERS, LONGER WALKS (supersedes M3 deck, M9 items 2, 3, 7,
     broken, casualties A 36 / B 37; per game ~12 assaults, ~19 grinds, ~1.2
     pocketed stacks. The first-move and doctrine imbalance of the earlier
     round-robin is untouched and now swings the other way; needs rebalancing.
+
+M11 - FLAT CARD VALUES, NO FACE ABILITIES (supersedes the tiers of M10 item 3,
+      the face cards of M10 item 5 and the per-suit point tables)
+  Decisions confirmed by the designer; numbers are playtest guesses.
+  1. A card is worth points by rank: 2-10 = 1, J/Q/K = 2, Ace = 3
+     ("cardValue" in data/cards.json). The doctrine shift (level 0/1/2/3 =
+     -2/-1/0/+1) is added to it, never going below 1: at level 1 an Ace is
+     worth 2, the value of a king. These points are spent on the suit's menu.
+  2. The same table serves every suit: the per-suit tier tables for points
+     are gone, so suits differ only in what the points buy.
+  3. Sets keep the +1 for each card beyond the first (a pair of 2-10s is 3).
+  4. Face cards and Aces have no abilities (Surprise, Combined arms, No
+     quarter, Breakthrough, Elastic defence, Reserves, Iron wall, Rail net,
+     Staff work, Depots, War bonds, Relief effort, Conscription, Total war).
+     Attack cost (1), man cost (2), rail (+4 hexes) and relief (1) are fixed
+     numbers on the suit's order; retreats are free only for a lone man.
+  5. Trench and rally limits no longer come from the card: they follow the
+     doctrine level of the suit, [1, 2, 3, 3] for level 0-3.
+  6. Improvise still plays a plain rank-2 order (1 point, shifted by doctrine).
+  - Simulation (100 games): A 97 / B 3 (the old rules gave 94 / 6), ~24
+    rounds (was ~28), casualties A 25 / B 26 (was 35 / 38). The doctrine
+    imbalance is not addressed here.
+M12 - POSITIVE DOCTRINE, FLAT RECRUITS, MOTORIZATION, ROUT EXHAUSTION
+      (supersedes the shift of M11 item 1 and the rail of M10 / items 20-22)
+  Decisions confirmed by the designer; numbers are playtest guesses.
+  1. The doctrine shift is positive only: level 0/1/2/3 = +0/+1/+2/+3, added
+     to the rank value (2-10 = 1, J/Q/K = 2, Ace = 3). There is no floor to
+     apply: values only go up. A suit at level 3 makes a low card worth 4 and
+     an Ace worth 6. Fixed costs (attack 1, man 2) did not change, so
+     bloodshed is cheaper relative to points.
+  2. Recruits are 1 per turn for everyone ("recruits": 1 in cards.json).
+     Willingness no longer sets them; it still sets the shift and Home Front
+     points (relief, recruit +1 man).
+  3. Rail is now MOTORIZATION (Logistics menu entry "motor", 1 point). The
+     stack gets a double walk, wherever it stands: when its first walk ends
+     (2 hexes used, an enemy zone entered or a rough/trenched hex entered),
+     a second walk starts afresh under the same rules (a stack in an enemy
+     zone can only step out first). It is the stack's action: only a stack
+     that has not walked or fought can be motorized, and a motorized stack
+     cannot attack, shell, merge or split. Once per stack per turn.
+     Engine: stack.motor is 0, 2 (first walk) or 1 (second walk).
+  4. Routing a stack (a winning assault, whether the loser retreats or is
+     destroyed) adds ASSAULT_COST + 1 = 3 exhaustion to the loser's nation.
+     Grinds and shelling rout nobody. A won assault is now net positive for
+     the attacker in exhaustion terms (it pays 2 men, the enemy takes 3).
+  - Simulation (200 games, default doctrines): A 198 / B 2, ~21 rounds,
+    casualties A 22 / B 24, exhaustion A 9 / B 33. With identical doctrines
+    A still wins ~79%, so the imbalance is structural (first move / map /
+    bot play), not the doctrines.
+
+M13 - TOWNS ARE HELD ONLY WHILE OCCUPIED (supersedes the sticky capture of M8/M10)
+  Decisions confirmed by the designer.
+  1. A town deviates from its default owner (its home soil; nobody for
+     neutral towns) only while a stack of another nation stands on it. When
+     the stack leaves or dies the town reverts at once; there is no retaking.
+  2. The town tick is unchanged: +1 exhaustion per turn for each home town an
+     enemy stack stands on (the designer's 1-per-2 idea was set aside because
+     the occupied count is small). Neutral towns still cost nobody anything.
+  3. Supply: a nation's depots are its home towns without an enemy stack on
+     them, plus any neutral town its own stack stands on.
+  - Simulation (200 games, bots that do not seek towns): A 200 / B 0, ~22
+    rounds, exhaustion A 9 / B 32. The structural imbalance remains.
+
+M14. One hit rule for grinds and shells
+    A hit strips a trench chip from the target's hex, or with none left takes
+    1 man, never below HIT_FLOOR = 1: only an assault can destroy a stack.
+    Grind: 1 point, you lose 1 man, and it lands 1 hit (unchanged).
+    Shell: shellCost = 2 points (was 1 per chip / 2 per man), costs the shooter
+    nothing, and lands 1 hit. The trench floor (1 chip) and the man floor (2)
+    for shelling are gone; SHELL_FLOOR, SHELL_TRENCH_FLOOR and GRIND_FLOOR are
+    replaced by HIT_FLOOR. cards.json: manCost renamed shellCost.
+    Sim (200 games): default A 200-0; identical doctrines A 141-59; swapped
+    doctrines A 39-161. The bots rarely shell, so the effect is small.
+
+M15. Prepared assault, flat rout
+    A prepared assault (preparedCost = 3 points in all, in place of the 1-point
+    attack cost) is an ordinary winning assault where the attacker loses
+    PREPARED_SAVING = 1 man fewer (1 instead of 2). It needs a win outright and
+    a stack that could make the plain assault (a 2-man stack cannot). There is
+    no prepared grind: a shell is already a grind that costs you nothing.
+    ROUT_EXHAUSTION is now a flat 3, no longer tied to the attacker's losses.
+    engine: attack(state, attacker, defender, prepared), legalPrepared().
+    UI: a "Prepared assault" mode button beside Assault / grind and Shell.
+    Sim (200 games, bots prepare whenever they can pay): default A 186-14 (200-0
+    with PREPARE=0), identical doctrines A 136-64, swapped doctrines A 81-119
+    (was 39-161). Offensive points now buy something, but A still leads.
+
+M16. Germany is Player A and moves first
+    Player labels swapped: Germany is A (capital Cologne, 29 home towns,
+    aggressive-3 doctrine, moves first), France is B (Paris, willingness-3
+    doctrine). genmap.mjs: OWNERS, CAPITALS, HOME and the army owners swapped;
+    map.json regenerated (only owners, capitals and stack owners differ).
+    cards.json doctrine A/B swapped so each country keeps its doctrine.
+    Sim (200 games, default doctrines): A (Germany) 16 - B (France) 184. The
+    same result as before the swap (France 186-14), so the first move is not
+    what decides it: the imbalance is the map and the doctrine package.

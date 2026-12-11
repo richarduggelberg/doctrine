@@ -1,7 +1,7 @@
 import {
   applyPool, applyToStack, attack, breakScore, cardIssue, cardText, chooseMode, createGame, discardCard,
   doctrineLevel, eligibleStacks, endOrder, endTurn, getStack, IMPROVISED_RANK, improvise, improviseIssue, inEnemyZoc, isCutOff,
-  isDirectOrder, isFace, legalAttacks,
+  isDirectOrder, legalAttacks, legalPrepared, PREPARED_SAVING,
   legalMerges, legalMoves, legalSplits, mergeStacks, moveStack, needsTarget, orderInfo, setIssue, playCard,
   rankLabel, recruitSites, resolveRetreat, retreatOptions, shell, shellTargets, splitStack, strength, support, terrainBonus, featuresAt, townsLost, assaultInfo,
   placeRecruit,
@@ -35,10 +35,10 @@ const setEl = $('set-bar');
 const overPanel = $('over');
 
 const INSTRUCTIONS = {
-  attack: 'Select a highlighted stack, then click a red-dashed adjacent enemy: an assault if you have more strength (you pay 2 men), otherwise a grind (you lose 1 man; a trench chip goes first, then men of the defender). Each attack costs 1 point. Or use Shell: select a stack next to the target. Each stack acts once a turn.',
+  attack: 'Select a highlighted stack, then click a red-dashed adjacent enemy: an assault if you have more strength (you pay 2 men), otherwise a grind (you lose 1 man; a trench chip goes first, then men of the defender). Each attack costs 1 point. A prepared assault costs 3 points and only 1 man, and wins like any assault. Or use Shell: select a stack next to the target. Each stack acts once a turn.',
   'defend:trench': 'Click a highlighted stack to add a trench chip to its hex.',
   defend: 'Choose what to spend points on.',
-  'logistics:rail': 'Click a highlighted stack on home soil: it may walk further this turn, along home soil only.',
+  'logistics:motor': 'Click a highlighted stack to motorize it: it walks twice this turn (the walking rules apply to each walk). This is its action, so it cannot fight.',
   'logistics:rally': 'Click a highlighted stack to give it 1 gear.',
   'logistics:merge': 'Select a highlighted stack, then a green-dashed adjacent friendly stack to merge into.',
   'logistics:split': 'Select a highlighted stack, then an empty adjacent hex to send half of it there.',
@@ -48,7 +48,7 @@ const INSTRUCTIONS = {
 };
 
 const MODE_LABELS = {
-  trench: 'Trench', rail: 'Rail', rally: 'Rally +1 gear', merge: 'Merge', split: 'Split',
+  trench: 'Trench', motor: 'Motorize', rally: 'Rally +1 gear', merge: 'Merge', split: 'Split',
   relief: 'Relief', recruit: 'Recruit +1 man',
 };
 
@@ -56,8 +56,9 @@ let map;
 let config;
 let state;
 let selectedId = null;
-// Artillery mode of an Offensive order: clicking an adjacent enemy shells it instead of attacking.
-let shellMode = false;
+// What clicking an adjacent enemy does under an Offensive order: 'attack' (assault or grind), 'prepared' (a prepared
+// assault) or 'shell'.
+let attackMode = 'attack';
 // Cards picked from the hand to be played together as one set (all of one suit).
 let setUids = [];
 // Cards picked for improvising (up to two of one suit).
@@ -84,8 +85,9 @@ function newGame() {
 }
 
 function targetsFor(id) {
-  if (shellMode && state.active?.kind === 'attack' && !state.pending) {
-    return { hexes: [], enemies: id ? shellTargets(state, id) : [], friends: [] };
+  if (state.active?.kind === 'attack' && !state.pending && attackMode !== 'attack') {
+    const pick = attackMode === 'shell' ? shellTargets : legalPrepared;
+    return { hexes: [], enemies: id ? pick(state, id) : [], friends: [] };
   }
   if (!id || state.pending) return { hexes: [], enemies: [], friends: [] };
   return {
@@ -143,6 +145,10 @@ function canShell() {
   return state.stacks.some((s) => s.owner === state.current && shellTargets(state, s.id).length > 0);
 }
 
+function canPrepare() {
+  return state.stacks.some((s) => s.owner === state.current && legalPrepared(state, s.id).length > 0);
+}
+
 function drawInfo() {
   const stack = selectedId && getStack(state, selectedId);
   const muster = state.recruits[state.current] > 0 && !state.over
@@ -154,14 +160,17 @@ function drawInfo() {
   const lines = [
     `${stack.id}${stack.army ? ` (${stack.army})` : ''}: ${stack.men} men chips${state.menPerChip ? ` (~${(stack.men * state.menPerChip).toLocaleString('en-US')} soldiers)` : ''} + ${stack.gear} gear on ${describeTerrain(stack.col, stack.row)} ` +
       `(${stack.col},${stack.row}). Defends at ${strength(state, stack, true)}${support(state, stack) ? ` (incl. +${support(state, stack)} from neighbouring stacks)` : ''}.` +
-      `${stack.fought ? ' Acted this turn (fought, merged or split): it cannot walk or fight again.' : stack.halted ? ' Halted in an enemy zone.' : stack.stalled && stack.rail === 0 ? ' Stopped on rough or fortified ground.' : stack.moved ? ` Walked ${stack.moved} hex(es) this turn: it cannot fight.` : ''}` +
+      `${stack.fought ? ' Acted this turn (fought, merged or split): it cannot walk or fight again.' : stack.halted ? ' Halted in an enemy zone.' : stack.stalled ? ' Stopped on rough or fortified ground.' : stack.moved ? ` Walked ${stack.moved} hex(es) this turn: it cannot fight.` : ''}` +
+      `${stack.motor ? ` Motorized: ${stack.motor === 2 ? 'two walks' : 'on its second walk'} this turn.` : ''}` +
       `${isCutOff(state, stack) ? ' SURROUNDED: no supply path home, it can do nothing and bleeds a gear chip, then a man, every turn.' : ''}`,
   ];
   if (state.active?.kind === 'attack') {
+    const prepared = legalPrepared(state, stack.id);
     for (const target of legalAttacks(state, stack.id)) {
-      const info = assaultInfo(state, stack, target, state.active.fx);
+      const info = assaultInfo(state, stack, target);
       lines.push(info.wins
-        ? `Assault ${target.id}: ${info.attackStrength} vs ${info.defenseStrength}. You lose ${menText(info.cost)}, ` +
+        ? `Assault ${target.id}: ${info.attackStrength} vs ${info.defenseStrength}. You lose ${menText(info.cost)}` +
+          `${prepared.some((t) => t.id === target.id) ? ` (prepared: ${state.active.preparedCost} points, ${menText(info.cost - PREPARED_SAVING)})` : ''}, ` +
           `it must retreat (or is destroyed if it cannot).`
         : `Grind ${target.id}: ${info.attackStrength} vs ${info.defenseStrength} is no win, so you lose 1 man and nobody moves; the hex loses a trench chip, or if it has none the defender loses 1 man.`);
     }
@@ -184,7 +193,7 @@ function drawStatus() {
     `Deck: ${state.decks[state.current].length} | ` +
     `Player ${other} holds ${state.hands[other].length} cards | ` +
     `Exhaustion A ${breakScore(state, 'A')}/${limit}, B ${breakScore(state, 'B')}/${limit} (men lost ${state.casualties.A}/${state.casualties.B}) | ` +
-    `Towns lost: A ${townsLost(state, 'A').length}, B ${townsLost(state, 'B').length}` +
+    `Towns occupied: A ${townsLost(state, 'A').length}, B ${townsLost(state, 'B').length}` +
     ['A', 'B'].filter((p) => state.siege[p]).map((p) => ` | ${p} holds the enemy capital: wins if it survives the enemy turn`).join('');
 }
 
@@ -193,10 +202,10 @@ function drawOrder() {
   orderPanel.hidden = !active;
   modesEl.hidden = true;
   if (!active) {
-    shellMode = false;
+    attackMode = 'attack';
     return;
   }
-  if (active.kind !== 'attack' || !canShell()) shellMode = false;
+  if (active.kind !== 'attack' || attackMode === 'shell' && !canShell() || attackMode === 'prepared' && !canPrepare()) attackMode = 'attack';
   const pool = Boolean(active.menu);
   const left = active.attackCost || pool || active.kind === 'attack' ? ` (${active.points} points left)` : '';
   const key = pool && active.mode ? `${active.kind}:${active.mode}` : active.kind;
@@ -210,9 +219,11 @@ function drawOrder() {
   if (active.kind === 'attack' && !state.pending && active.points > 0) {
     modesEl.hidden = false;
     modesEl.innerHTML =
-      `<button data-shell="0" class="${shellMode ? '' : 'on'}">Assault / grind</button> ` +
-      `<button data-shell="1" class="${shellMode ? 'on' : ''}" ${canShell() || shellMode ? '' : 'disabled'}>` +
-      `Shell (strip a trench chip: 1 point; take a man: ${active.manCost} points)</button>`;
+      `<button data-attack="attack" class="${attackMode === 'attack' ? 'on' : ''}">Assault / grind</button> ` +
+      `<button data-attack="prepared" class="${attackMode === 'prepared' ? 'on' : ''}" ${canPrepare() || attackMode === 'prepared' ? '' : 'disabled'}>` +
+      `Prepared assault (${active.preparedCost} points, you lose 1 man)</button> ` +
+      `<button data-attack="shell" class="${attackMode === 'shell' ? 'on' : ''}" ${canShell() || attackMode === 'shell' ? '' : 'disabled'}>` +
+      `Shell (${active.shellCost} points: a trench chip, or a man if none are left)</button>`;
   }
   endOrderButton.textContent = active.acted || active.used.length ? 'Finish order' : 'Cancel order';
   endOrderButton.disabled = Boolean(state.pending);
@@ -223,7 +234,7 @@ function drawDecision() {
   decisionPanel.hidden = !pending;
   if (!pending) return;
   const loser = getStack(state, pending.loserId);
-  const retreatCost = state.elastic[loser.owner] || (loser.gear === 0 && loser.men < 2) ? 'free' : `lose ${loser.gear > 0 ? '1 gear' : '1 man'}`;
+  const retreatCost = loser.gear === 0 && loser.men < 2 ? 'free' : `lose ${loser.gear > 0 ? '1 gear' : '1 man'}`;
   decisionText.textContent = `Player ${loser.owner}: ${loser.id} is overpowered. Click a highlighted hex to retreat (${retreatCost}).`;
 }
 
@@ -269,14 +280,14 @@ function drawHand() {
   if (impB) {
     improviseEl.innerHTML = Object.entries(state.orders).map(([suit, def]) => {
       const issue = improviseIssue(state, impA, impB, suit);
-      const { tier } = orderInfo(state, state.current, [{ suit, rank: IMPROVISED_RANK }]);
+      const { values } = orderInfo(state, state.current, [{ suit, rank: IMPROVISED_RANK }]);
       return `<button data-improvise-suit="${suit}" class="suit-${suit}" ${issue ? 'disabled' : ''} title="${issue ?? ''}">` +
-        `${def.symbol} ${def.name} (tier ${tier})</button>`;
+        `${def.symbol} ${def.name} (${values.points} points)</button>`;
     }).join(' ');
   }
   handEl.innerHTML = hand
     .map((card) => {
-      const { def, tier } = orderInfo(state, state.current, [card]);
+      const { def, values } = orderInfo(state, state.current, [card]);
       let issue = cardIssue(state, card);
       if (picked.length) {
         issue = picked.some((p) => p.uid === card.uid) ? null : card.suit !== picked[0].suit ? 'Pick a card of the same suit' : null;
@@ -295,7 +306,7 @@ function drawHand() {
         `title="${issue ?? 'Play this card'}">` +
         `<span class="card-rank">${rankLabel(card.rank)}<span class="card-pip">${def.symbol}</span></span>` +
         `<span class="card-name">${def.name}</span>` +
-        `<span class="card-suit">tier ${tier} · L${doctrineLevel(state, state.current, card.suit)}</span>` +
+        `<span class="card-suit">${values.points} points · L${doctrineLevel(state, state.current, card.suit)}</span>` +
         `<span class="card-text">${cardText(state, state.current, [card])}</span></button>` +
         `<span class="card-actions">` +
         `<button class="pair" data-pair="${card.uid}" ${canPair ? '' : 'disabled'} title="Start a set: play several cards of one suit together">Set</button>` +
@@ -338,12 +349,9 @@ svg.addEventListener('click', (event) => {
     const id = stackEl.dataset.stack;
     const t = targetsFor(selectedId);
     if (t.enemies.some((s) => s.id === id)) {
-      if (shellMode) {
-        const shooter = selectedId;
-        return attempt(() => shell(state, shooter, id));
-      }
       const from = selectedId;
-      return attempt(() => attack(state, from, id));
+      if (attackMode === 'shell') return attempt(() => shell(state, from, id));
+      return attempt(() => attack(state, from, id, attackMode === 'prepared'));
     }
     if (t.friends.some((s) => s.id === id)) return attempt(() => mergeStacks(state, selectedId, id));
     const canUse = eligibleStacks(state).some((s) => s.id === id);
@@ -405,10 +413,10 @@ setEl.addEventListener('click', (event) => {
 });
 
 modesEl.addEventListener('click', (event) => {
-  const shellButton = event.target.closest('[data-shell]');
-  if (shellButton) {
-    if (!shellButton.disabled) {
-      shellMode = shellButton.dataset.shell === '1';
+  const attackButton = event.target.closest('[data-attack]');
+  if (attackButton) {
+    if (!attackButton.disabled) {
+      attackMode = attackButton.dataset.attack;
       draw();
     }
     return;

@@ -11,7 +11,8 @@
     "willingness": "♥"
   },
   "suits": { "S": "aggressive", "C": "defensive", "D": "reorganizational", "H": "willingness" },
-  "doctrineShift": [-2, -1, 0, 1],
+  "doctrineShift": [0, 1, 2, 3],
+  "cardValue": { "base": 1, "face": 2, "ace": 3 },
   "support": { "perStack": 1, "max": 2 },
   "surrender": {
     "threshold": 55,
@@ -20,68 +21,40 @@
     "bigTownWeight": 1
   },
   "maxLevel": 3,
-  "recruits": [1, 1, 2, 3],
+  "recruits": 1,
   "doctrine": {
-    "A": { "cards": { "willingness": 3, "defensive": 2, "reorganizational": 1, "aggressive": 0 } },
-    "B": { "cards": { "aggressive": 3, "reorganizational": 2, "defensive": 1, "willingness": 0 } }
+    "A": { "cards": { "aggressive": 3, "reorganizational": 2, "defensive": 1, "willingness": 0 } },
+    "B": { "cards": { "willingness": 3, "defensive": 2, "reorganizational": 1, "aggressive": 0 } }
   },
   "orders": {
     "aggressive": {
       "name": "Offensive",
       "kind": "attack",
-      "points": [1, 3, 4, 5, 6, 7],
       "attackCost": 1,
-      "manCost": 2,
-      "text": "Each stack gets one action a turn: walk, shell, assault or grind (merge and split count too). An assault needs more strength (men + gear) than the defender's men + gear + terrain + trench chips + support, and always costs the attacker 2 men. The beaten stack retreats to a free hex outside enemy zones and the attacker advances; a defender with nowhere to retreat is destroyed. A failed or tied assault is not allowed: grind instead (you lose 1 man and nobody moves; the defender's hex loses 1 trench chip, and with none left the defender loses 1 man, never below 1). Every attack, assault or grind, costs {attackCost} point. A shooter next to its target can shell it: 1 point strips a trench chip, down to 1 chip; then {manCost} points take 1 man, never below 2 men; no loss to you.",
-      "faces": {
-        "J": { "name": "Surprise", "fx": { "ignoreTrenches": true }, "text": "Trench chips do not count for the defender in assaults, and each point of shelling strips 2 chips." },
-        "Q": { "name": "Combined arms", "fx": { "attackCost": 0, "manCost": 1 }, "text": "Attacks cost no points and shelled men cost only 1 point." },
-        "K": { "name": "No quarter", "fx": { "noRetreat": true }, "text": "A beaten defender cannot retreat: it is destroyed." },
-        "A": { "name": "Breakthrough", "fx": { "breakthrough": true }, "text": "A beaten defender loses 1 more man (never below 2 men)." }
-      }
+      "shellCost": 2,
+      "preparedCost": 3,
+      "text": "Each stack gets one action a turn: walk, shell, assault or grind (merge and split count too). An assault needs more strength (men + gear) than the defender's men + gear + terrain + trench chips + support, and always costs the attacker 2 men. The beaten stack retreats to a free hex outside enemy zones and the attacker advances; a defender with nowhere to retreat is destroyed. A failed or tied assault is not allowed: grind instead (you lose 1 man and nobody moves; the defender's hex loses 1 trench chip, and with none left the defender loses 1 man, never below 1). Every attack, assault or grind, costs {attackCost} point. A prepared assault costs {preparedCost} points in all, and the attacker loses 1 man instead of 2; the rout costs the loser 3 exhaustion either way. A shooter next to its target can shell it: {shellCost} points land one hit, which strips a trench chip, or with none left takes 1 man, never below 1 man; no loss to you. Only an assault can destroy a stack."
     },
     "defensive": {
       "name": "Defence",
       "kind": "defend",
-      "points": [1, 2, 2, 3, 4, 4],
-      "limit": [1, 2, 2, 3, 3, 3],
+      "limit": [1, 2, 3, 3],
       "menu": { "trench": 1 },
-      "text": "{points} points: a trench chip (+1 defence, max {limit} per hex) on a stack.",
-      "faces": {
-        "J": { "name": "Elastic defence", "fx": { "elastic": true }, "text": "Your retreats are free until your next turn." },
-        "Q": { "name": "Reserves", "fx": { "entrench": true }, "text": "Every stack facing the enemy gets a free trench chip." },
-        "K": { "name": "Iron wall", "fx": { "bonusPoints": 1, "limitBonus": 1 }, "text": "+1 point, and trenches may be one deeper." },
-        "A": { "name": "Hold the line", "fx": { "elastic": true, "entrench": true, "bonusPoints": 1, "limitBonus": 1 }, "text": "Elastic defence, a free chip on every stack facing the enemy, +1 point, deeper trenches." }
-      }
+      "text": "{points} points: a trench chip (+1 defence, max {limit} per hex) on a stack."
     },
     "reorganizational": {
       "name": "Logistics",
       "kind": "logistics",
-      "points": [1, 2, 2, 3, 4, 4],
-      "limit": [1, 2, 3, 3, 3, 3],
-      "railHexes": 4,
-      "menu": { "rail": 1, "rally": 2, "merge": 1, "split": 1 },
-      "text": "{points} points: rail +{railHexes} hexes of movement on home soil, ignoring terrain stops, once per stack (1), rally +1 gear up to {limit} (2), merge adjacent stacks (1), split a stack (1).",
-      "faces": {
-        "J": { "name": "Rail net", "fx": { "railHexes": 6 }, "text": "Rail gives +6 hexes." },
-        "Q": { "name": "Staff work", "fx": { "bonusPoints": 2 }, "text": "2 extra points." },
-        "K": { "name": "Depots", "fx": { "costs": { "rally": 1 }, "limitBonus": 1 }, "text": "Rallying costs 1 and may go one higher." },
-        "A": { "name": "Mobilisation", "fx": { "railHexes": 6, "bonusPoints": 2, "costs": { "rally": 1 }, "limitBonus": 1 }, "text": "Rail +6, 2 extra points, cheap rallies." }
-      }
+      "limit": [1, 2, 3, 3],
+      "menu": { "motor": 1, "rally": 2, "merge": 1, "split": 1 },
+      "text": "{points} points: motorize a stack so it walks twice this turn, as its action (1), rally +1 gear up to {limit} (2), merge adjacent stacks (1), split a stack (1)."
     },
     "willingness": {
       "name": "Home Front",
       "kind": "homefront",
-      "points": [2, 3, 3, 4, 5, 5],
       "relief": 1,
       "menu": { "relief": 1, "recruit": 2 },
-      "text": "{points} points: relief -{relief} exhaustion (1), recruit +1 man in a home stack (2).",
-      "faces": {
-        "J": { "name": "War bonds", "fx": { "relief": 2 }, "text": "Relief removes 2 exhaustion." },
-        "Q": { "name": "Relief effort", "fx": { "relief": 3 }, "text": "Relief removes 3 exhaustion." },
-        "K": { "name": "Conscription", "fx": { "costs": { "recruit": 1 } }, "text": "Recruits cost 1 point." },
-        "A": { "name": "Total war", "fx": { "relief": 3, "costs": { "recruit": 1 } }, "text": "Strong relief and cheap recruits." }
-      }
+      "text": "{points} points: relief -{relief} exhaustion (1), recruit +1 man in a home stack (2)."
     }
   }
 }
