@@ -780,15 +780,24 @@ test('an attacker needs more men than the attack costs, so it cannot destroy its
   assert.equal(won.stacks[0].men, 1, 'it survives with its last man');
 });
 
-test('if both nations are wiped out at once, the one that lost more men loses', () => {
-  const wipe = (casualties) => {
-    const state = duel(3, 3);
-    state.stacks = [];
-    state.casualties = casualties;
-    return endTurn(state);
-  };
-  assert.equal(wipe({ A: 5, B: 2 }).over.loser, 'A');
-  assert.equal(wipe({ A: 2, B: 5 }).over.loser, 'B');
+test('standing on the enemy capital does not win the war; only exhaustion ends the game', () => {
+  let state = duel(3, 3);
+  const capital = state.capitals.B;
+  const a1 = state.stacks.find((s) => s.id === 'A1');
+  [a1.col, a1.row] = [capital.col, capital.row];
+  for (let i = 0; i < 4; i++) state = endTurn(state);
+  assert.equal(state.over, null);
+});
+
+test('a nation with no stacks left is not beaten until its exhaustion breaks it', () => {
+  let state = duel(3, 3);
+  state.stacks = state.stacks.filter((s) => s.owner !== 'A');
+  state = endTurn(state);
+  assert.equal(state.over, null);
+  state.exhaustion.B = 500;
+  state = endTurn(state);
+  assert.equal(state.over.loser, 'B');
+  assert.match(state.over.reason, /will to fight/);
 });
 
 test('a shell costs 2 points and lands one hit: a trench chip first, then a man, never below 1 man', () => {
@@ -897,31 +906,6 @@ test('every turn costs a nation a flat tick of exhaustion, and lost towns add to
   assert.deepEqual(state.exhaustion, { A: tick, B: tick });
   assert.equal(breakScore(state, 'A'), tick);
 });
-test('holding the enemy capital through the enemy turn wins the war outright', () => {
-  let state = duel(3, 3);
-  const capital = state.capitals.B;
-  state.stacks.find((s) => s.id === 'A1').col = capital.col;
-  state.stacks.find((s) => s.id === 'A1').row = capital.row;
-  state = endTurn(state);
-  assert.equal(state.over, null);
-  assert.equal(state.siege.A, 'armed');
-  state = endTurn(state);
-  assert.equal(state.over.winner, 'A');
-  assert.match(state.over.reason, /capital/);
-});
-
-test('an enemy driven off the capital before the round ends does not win', () => {
-  let state = duel(3, 3);
-  const a1 = state.stacks.find((s) => s.id === 'A1');
-  [a1.col, a1.row] = [state.capitals.B.col, state.capitals.B.row];
-  state = endTurn(state);
-  state.stacks = state.stacks.filter((s) => s.id !== 'A1');
-  state.stacks.push({ id: 'A9', owner: 'A', col: 1, row: 2, men: 3, gear: 0, spent: false });
-  state = endTurn(state);
-  assert.equal(state.over, null);
-  assert.equal(state.siege.A, null);
-});
-
 test('the map starts with trench chips on the front and deeper ones on the capitals', () => {
   const state = createGame(map, config);
   for (const s of state.stacks) assert.equal(state.defense[`${s.col},${s.row}`], 1);

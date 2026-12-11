@@ -1227,3 +1227,11 @@ M16. Germany is Player A and moves first
     Sim (200 games, default doctrines): A (Germany) 16 - B (France) 184. The
     same result as before the swap (France 186-14), so the first move is not
     what decides it: the imbalance is the map and the doctrine package.
+
+M17. Exhaustion is the only way to lose
+    Removed the capital siege (a stack holding the enemy capital through the
+    enemy turn won the war) and the annihilation loss (a nation with no stacks
+    left lost). The only end is 'will to fight broken' (breakScore >= threshold,
+    checked at the end of the loser's own turn). Capitals stay supply depots,
+    and start with 2 trench chips.
+    Sims already ended every game by broken will, so balance is unchanged.

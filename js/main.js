@@ -193,8 +193,7 @@ function drawStatus() {
     `Deck: ${state.decks[state.current].length} | ` +
     `Player ${other} holds ${state.hands[other].length} cards | ` +
     `Exhaustion A ${breakScore(state, 'A')}/${limit}, B ${breakScore(state, 'B')}/${limit} (men lost ${state.casualties.A}/${state.casualties.B}) | ` +
-    `Towns occupied: A ${townsLost(state, 'A').length}, B ${townsLost(state, 'B').length}` +
-    ['A', 'B'].filter((p) => state.siege[p]).map((p) => ` | ${p} holds the enemy capital: wins if it survives the enemy turn`).join('');
+    `Towns occupied: A ${townsLost(state, 'A').length}, B ${townsLost(state, 'B').length}`;
 }
 
 function drawOrder() {

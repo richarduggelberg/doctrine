@@ -138,16 +138,6 @@ export function breakScore(state, owner) {
   return state.casualties[owner] + state.exhaustion[owner];
 }
 
-// The nation that loses when stacks are wiped out: the one with none left. If both are wiped at once, the one that
-// lost more men loses, and a tie goes to the nation that was not on the move.
-function wipedNation(state) {
-  const wiped = PLAYERS.filter((p) => !state.stacks.some((s) => s.owner === p));
-  if (wiped.length < 2) return wiped[0] ?? null;
-  const [a, b] = wiped;
-  if (state.casualties[a] !== state.casualties[b]) return state.casualties[a] > state.casualties[b] ? a : b;
-  return state.current;
-}
-
 function endGame(state, loser, reason) {
   state.over = {
     loser,
@@ -236,8 +226,6 @@ export function createGame(map, config, seed = 1) {
     // Recruits: men a nation may muster in empty home towns each turn.
     recruitsPerTurn: config.recruits ?? 0,
     recruits: { A: 0, B: 0 },
-    // A stack on the enemy capital is 'armed'; if it is still there when the enemy's turn ends, the war is won.
-    siege: { A: null, B: null },
     surrender: { ...config.surrender },
     support: { ...config.support },
     over: null,
@@ -860,9 +848,6 @@ function finishBattle(next, battle) {
     next.log.push(`${attacker.id} advances to (${attacker.col},${attacker.row}) and gains experience`);
   }
   updateTowns(next);
-  // A nation with no stacks left cannot fight on.
-  const wiped = wipedNation(next);
-  if (wiped) endGame(next, wiped, 'all stacks destroyed');
   autoFinish(next);
 }
 
@@ -1042,22 +1027,6 @@ export function endTurn(state) {
   if (next.over) return next;
   const ender = next.current;
   const enemy = PLAYERS.find((p) => p !== ender);
-  // Capital siege: the enemy held our capital through our whole turn, so the war is lost.
-  const onCapital = (owner, capitalOwner) =>
-    next.stacks.some(
-      (s) => s.owner === owner && s.col === next.capitals[capitalOwner].col && s.row === next.capitals[capitalOwner].row,
-    );
-  if (next.siege[enemy] === 'armed' && onCapital(enemy, ender)) {
-    endGame(next, ender, 'capital held for a full round');
-    return next;
-  }
-  next.siege[enemy] = onCapital(enemy, ender) ? next.siege[enemy] : null;
-  if (onCapital(ender, enemy)) {
-    if (!next.siege[ender]) next.log.push(`${ender} stands on the enemy capital: hold it through the enemy turn to win`);
-    next.siege[ender] = 'armed';
-  } else {
-    next.siege[ender] = null;
-  }
   // Exhaustion: every turn costs a nation `turnTick`, and each of its towns an enemy stack stands on costs it a
   // little more. Casualties add to the meter too (see breakScore).
   updateTowns(next);
@@ -1094,11 +1063,6 @@ export function endTurn(state) {
   }
   next.stacks = next.stacks.filter((s) => s.men > 0);
   trimTrenches(next);
-  const wiped = wipedNation(next);
-  if (wiped) {
-    endGame(next, wiped, 'all stacks destroyed');
-    return next;
-  }
   for (const stack of next.stacks) {
     if (stack.owner === next.current) {
       stack.moved = 0;
