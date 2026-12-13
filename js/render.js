@@ -135,7 +135,7 @@ export function renderBoard(svg, state, view) {
     if (stack.id === view.loserId) classes.push('loser');
     if (isCutOff(state, stack)) classes.push('cutoff');
     const topY = y + 6 - (kinds.length - 1) * thickness;
-    // Big number: strength when defending (terrain, trenches and adjacent support included). Small: the mobile part that attacks.
+    // Big number: strength when defending (terrain and trenches included). Small: the mobile part that attacks.
     const defend = strength(state, stack, true);
     const offence = strength(state, stack, false);
     parts.push(

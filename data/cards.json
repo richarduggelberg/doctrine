@@ -13,9 +13,8 @@
   "suits": { "S": "aggressive", "C": "defensive", "D": "reorganizational", "H": "willingness" },
   "doctrineShift": [0, 1, 2, 3],
   "cardValue": { "base": 1, "face": 2, "ace": 3 },
-  "support": { "perStack": 1, "max": 2 },
   "surrender": {
-    "threshold": 55,
+    "threshold": 100,
     "turnTick": 1,
     "townWeight": 1,
     "bigTownWeight": 1
@@ -33,7 +32,7 @@
       "attackCost": 1,
       "shellCost": 2,
       "preparedCost": 3,
-      "text": "Each stack gets one action a turn: walk, shell, assault or grind (merge and split count too). An assault needs more strength (men + gear) than the defender's men + gear + terrain + trench chips + support, and always costs the attacker 2 men. The beaten stack retreats to a free hex outside enemy zones and the attacker advances; a defender with nowhere to retreat is destroyed. A failed or tied assault is not allowed: grind instead (you lose 1 man and nobody moves; the defender's hex loses 1 trench chip, and with none left the defender loses 1 man, never below 1). Every attack, assault or grind, costs {attackCost} point. A prepared assault costs {preparedCost} points in all, and the attacker loses 1 man instead of 2; the rout costs the loser 3 exhaustion either way. A shooter next to its target can shell it: {shellCost} points land one hit, which strips a trench chip, or with none left takes 1 man, never below 1 man; no loss to you. Only an assault can destroy a stack."
+      "text": "Each stack gets one action a turn: walk, shell, assault or grind (merge and split count too). An assault needs more strength (men + gear) than the defender's men + gear + terrain + trench chips, and always costs the attacker 2 men. The beaten stack retreats to a free hex outside enemy zones and the attacker advances; a defender with nowhere to retreat is destroyed. A failed or tied assault is not allowed: grind instead (you lose 1 man and nobody moves; the defender's hex loses 1 trench chip, and with none left the defender loses 1 man, never below 1). Every attack, assault or grind, costs {attackCost} point. A prepared assault costs {preparedCost} points in all, and the attacker loses 1 man instead of 2; the rout costs the loser 7 exhaustion either way. A shooter next to its target can shell it: {shellCost} points land one hit, which strips a trench chip, or with none left takes 1 man, never below 1 man; no loss to you. Only an assault can destroy a stack."
     },
     "defensive": {
       "name": "Defence",
@@ -53,8 +52,8 @@
       "name": "Home Front",
       "kind": "homefront",
       "relief": 1,
-      "menu": { "relief": 2, "recruit": 2 },
-      "text": "{points} points: relief -{relief} exhaustion (2), recruit +1 man in a home stack (2)."
+      "menu": { "relief": 3, "recruit": 2 },
+            "text": "{points} points: relief -{relief} exhaustion (3), recruit +1 man in a home stack (2)."
     }
   }
 }

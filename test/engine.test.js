@@ -6,7 +6,7 @@ import {
   endTurn, featuresAt, fortification, frontOwners, improvise, improviseIssue, inBounds, inEnemyZoc, isCutOff, legalAttacks, legalMerges, legalMoves, legalPrepared, legalSplits,
   mergeStacks, moveStack, cardValue, setIssue, playCard, resolveRetreat, retreatOptions, shell, shellCost,
   shellTargets, splitStack, placeRecruit, recruitSites, recruitsFor,
-  stackAt, strength, support, terrainAt, terrainBonus, territoryOf, townsLost,
+  stackAt, strength, terrainAt, terrainBonus, territoryOf, townsLost,
 } from '../js/engine.js';
 import { distance, neighbors } from '../js/hex.js';
 
@@ -337,26 +337,6 @@ test('terrain and trenches add to defense; a tie is no assault but can be ground
   assert.equal(strength(trenched, trenched.stacks[1], true), 5);
 });
 
-test('a defender is backed by adjacent friendly stacks, up to the cap, and only by friends', () => {
-  const state = duel(4, 3);
-  const b1 = state.stacks[1];
-  assert.equal(support(state, b1), 0);
-  const withNeighbours = (extra) => {
-    const next = structuredClone(state);
-    for (const [col, row] of extra) next.stacks.push({ id: `X${col}${row}`, owner: 'B', col, row, men: 2, gear: 0 });
-    return next;
-  };
-  const one = withNeighbours([[3, 2]]);
-  assert.equal(support(one, one.stacks[1]), config.support.perStack);
-  assert.equal(strength(one, one.stacks[1], true), 3 + config.support.perStack);
-  assert.equal(strength(one, one.stacks[1], false), 3, 'support does not help an attacker');
-  const many = withNeighbours([[3, 2], [2, 1], [2, 3]]);
-  assert.equal(support(many, many.stacks[1]), config.support.max, 'the bonus is capped');
-  assert.equal(support(many, many.stacks[0]), 0, "the enemy's neighbours do not support A1");
-  const far = withNeighbours([[5, 2]]);
-  assert.equal(support(far, far.stacks[1]), 0, 'a stack two hexes away gives nothing');
-});
-
 test('a failed assault is not allowed: the attacker grinds, both sides lose the same men and nobody moves', () => {
   const state = attack(play(duel(3, 5), 'S', 6), 'A1', 'B1');
   assert.equal(state.pending, null);
@@ -469,22 +449,22 @@ test('other actions are blocked while a battle awaits a decision', () => {
   assert.throws(() => attack(state, 'A1', 'B1'));
 });
 
-test('a routed stack costs its nation a flat 3 exhaustion, whatever the attacker paid in men', () => {
+test('a routed stack costs its nation a flat 7 exhaustion, whatever the attacker paid in men', () => {
   const won = attack(bare(duelWithReserve(5, 3)), 'A1', 'B1');
-  assert.deepEqual([won.exhaustion.A, won.exhaustion.B], [0, 3]);
+  assert.deepEqual([won.exhaustion.A, won.exhaustion.B], [0, 7]);
   assert.equal(won.casualties.A, 2);
   const pocketed = attack(bare(boxIn(duelWithReserve(5, 3))), 'A1', 'B1');
-  assert.equal(pocketed.exhaustion.B, 3, 'a destroyed stack is routed too');
+  assert.equal(pocketed.exhaustion.B, 7, 'a destroyed stack is routed too');
   const ground = attack(bare(duelWithReserve(3, 3)), 'A1', 'B1');
   assert.deepEqual([ground.exhaustion.A, ground.exhaustion.B], [0, 0], 'a grind routs nobody');
 });
 
-test('a prepared assault costs 3 points in all and the attacker 1 man instead of 2; the rout is still 3', () => {
+test('a prepared assault costs 3 points in all and the attacker 1 man instead of 2; the rout is still 7', () => {
   const ace = (state) => play(setDoctrine(state, 'A', { aggressive: 0 }), 'S', 14); // an ace is 3 points here
   const ready = ace(duelWithReserve(5, 3));
   assert.deepEqual(legalPrepared(ready, 'A1').map((s) => s.id), ['B1']);
   const won = attack(ready, 'A1', 'B1', true);
-  assert.deepEqual([won.casualties.A, won.exhaustion.B, won.active.points], [1, 3, 0]);
+  assert.deepEqual([won.casualties.A, won.exhaustion.B, won.active.points], [1, 7, 0]);
   assert.ok(won.pending, 'the loser still retreats');
   assert.equal(attack(ready, 'A1', 'B1').casualties.A, 2, 'a plain assault still costs 2 men');
   // Not enough points, or no win: a prepared assault is not on offer.
@@ -674,7 +654,7 @@ test('Home Front: relief and recruits scale with doctrine', () => {
   state.exhaustion.B = 1;
   const front = applyPool(play(state, 'H', 14), 'relief');
   assert.equal(front.exhaustion.B, 0);
-  assert.equal(front.active, null, 'relief costs 2 of the 3 points and the 1 left buys nothing, so the order closes');
+  assert.equal(front.active, null, 'relief costs all 3 points, so the order closes');
   const recruit = applyToStack(chooseMode(play(state, 'H', 14), 'recruit'), 'B1');
   assert.equal(recruit.stacks.find((s) => s.id === 'B1').men, 4);
   assert.equal(recruit.active, null, 'recruiting costs 2 as well');

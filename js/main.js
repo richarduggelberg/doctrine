@@ -3,7 +3,7 @@ import {
   doctrineLevel, eligibleStacks, endOrder, endTurn, getStack, IMPROVISED_RANK, improvise, improviseIssue, inEnemyZoc, isCutOff,
   isDirectOrder, legalAttacks, legalPrepared, PREPARED_SAVING,
   legalMerges, legalMoves, legalSplits, mergeStacks, moveStack, needsTarget, orderInfo, setIssue, playCard,
-  rankLabel, recruitSites, resolveRetreat, retreatOptions, shell, shellTargets, splitStack, strength, support, terrainBonus, featuresAt, townsLost, assaultInfo,
+  rankLabel, recruitSites, resolveRetreat, retreatOptions, shell, shellTargets, splitStack, strength, terrainBonus, featuresAt, townsLost, assaultInfo,
   placeRecruit,
 } from './engine.js';
 import { renderBoard } from './render.js';
@@ -159,7 +159,7 @@ function drawInfo() {
   }
   const lines = [
     `${stack.id}${stack.army ? ` (${stack.army})` : ''}: ${stack.men} men chips${state.menPerChip ? ` (~${(stack.men * state.menPerChip).toLocaleString('en-US')} soldiers)` : ''} + ${stack.gear} gear on ${describeTerrain(stack.col, stack.row)} ` +
-      `(${stack.col},${stack.row}). Defends at ${strength(state, stack, true)}${support(state, stack) ? ` (incl. +${support(state, stack)} from neighbouring stacks)` : ''}.` +
+      `(${stack.col},${stack.row}). Defends at ${strength(state, stack, true)}.` +
       `${stack.fought ? ' Acted this turn (fought, merged or split): it cannot walk or fight again.' : stack.halted ? ' Halted in an enemy zone.' : stack.stalled ? ' Stopped on rough or fortified ground.' : stack.moved ? ` Walked ${stack.moved} hex(es) this turn: it cannot fight.` : ''}` +
       `${stack.motor ? ` Motorized: ${stack.motor === 2 ? 'two walks' : 'on its second walk'} this turn.` : ''}` +
       `${isCutOff(state, stack) ? ' SURROUNDED: no supply path home, it can do nothing and bleeds a gear chip, then a man, every turn.' : ''}`,

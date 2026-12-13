@@ -14,7 +14,7 @@ export const MIN_ATTACKER_MEN = 2;
 // An assault always costs the attacker this many men (and it must keep at least one), whatever the ground.
 export const ASSAULT_COST = 2;
 // A routed stack shakes its nation: this much is added to the loser's exhaustion, whatever the attacker paid.
-export const ROUT_EXHAUSTION = 3;
+export const ROUT_EXHAUSTION = 7;
 // A prepared assault costs the attacker this many men fewer.
 export const PREPARED_SAVING = 1;
 // A hit (a grind or a shell) strips a trench chip, or with none left takes a man, but never below this many men:
@@ -227,7 +227,6 @@ export function createGame(map, config, seed = 1) {
     recruitsPerTurn: config.recruits ?? 0,
     recruits: { A: 0, B: 0 },
     surrender: { ...config.surrender },
-    support: { ...config.support },
     over: null,
     pending: null,
     log: ['Game start. Player A moves first.'],
@@ -278,12 +277,6 @@ export function fortification(state, col, row) {
   return terrainBonus(state, col, row) + (state.defense[key(col, row)] ?? 0);
 }
 
-// A defender is backed by each friendly stack on an adjacent hex (up to a cap), so stacks side by side form a line.
-export function support(state, stack) {
-  const { perStack = 0, max = 0 } = state.support ?? {};
-  return Math.min(max, perStack * adjacentStacks(state, stack, true).length);
-}
-
 // Who holds each land hex on the map: the owner of the nearest stack, or null where both sides are equally near
 // (no man's land). Drawing the borders between differing hexes traces the front line. Empty without stacks on both sides.
 export function frontOwners(state) {
@@ -303,7 +296,7 @@ export function frontOwners(state) {
 export function strength(state, stack, defending) {
   const base = stack.men + stack.gear;
   if (!defending) return base;
-  return base + fortification(state, stack.col, stack.row) + support(state, stack);
+  return base + fortification(state, stack.col, stack.row);
 }
 
 function adjacentStacks(state, stack, owned) {
@@ -658,7 +651,7 @@ export function moveStack(state, id, col, row) {
 }
 
 // An assault compares chips only: the attacker's men and gear against the defender's men, gear, terrain, trench
-// chips and adjacent support. It succeeds only with strictly more, and then
+// chips. It succeeds only with strictly more, and then
 // the attacker pays ASSAULT_COST men for the ground, whatever the terrain.
 export function assaultInfo(state, attacker, defender) {
   const attackStrength = strength(state, attacker, false);
