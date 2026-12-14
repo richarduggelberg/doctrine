@@ -204,16 +204,16 @@ const PLACES = [
   ['Saverne', 7.36, 48.74, ['city']], ['Selestat', 7.45, 48.26, ['city']], ['Haguenau', 7.79, 48.82, ['city']],
   // ... and small towns (no defence bonus, but holding or losing them counts).
   ['Hazebrouck', 2.54, 50.72, []], ['Armentieres', 2.88, 50.69, []], ['St-Omer', 2.25, 50.75, []],
-  ['Ostend', 2.92, 51.23, []], ['Peronne', 2.93, 49.93, []], ['Albert', 2.65, 50.0, []], ['Bapaume', 2.85, 50.1, []],
-  ['Montdidier', 2.57, 49.65, []], ['Chauny', 3.22, 49.62, []], ['Vouziers', 4.7, 49.4, []],
+  ['Ostend', 2.92, 51.23, []],   ['Peronne', 2.93, 49.93, []], ['Bapaume', 2.85, 50.1, []],
+    ['Chauny', 3.22, 49.62, []], ['Vouziers', 4.7, 49.4, []],
   ['Ste-Menehould', 4.9, 49.09, []], ['St-Mihiel', 5.54, 48.88, []], ['Pont-a-Mousson', 6.05, 48.9, []],
-  ['Longwy', 5.76, 49.52, []], ['Bastogne', 5.72, 50.0, []], ['Verviers', 5.86, 50.59, []],
-  ['Chateau-Thierry', 3.4, 49.04, []], ['Provins', 3.3, 48.56, []], ['Vitry', 4.58, 48.72, []],
-  ['St-Avold', 6.7, 49.1, []], ['Neufchateau', 5.7, 48.35, []], ['St-Die', 6.95, 48.29, []],
-  ['Bitburg', 6.5, 49.97, []], ['Euskirchen', 6.79, 50.66, []], ['Mayen', 7.22, 50.33, []],
+    ['Bastogne', 5.72, 50.0, []],
+    ['Chateau-Thierry', 3.4, 49.04, []], ['Vitry', 4.58, 48.72, []],
+    ['Neufchateau', 5.7, 48.35, []], ['St-Die', 6.95, 48.29, []],
+    ['Bitburg', 6.5, 49.97, []],
   ['Roermond', 5.99, 51.19, []], ['Heerlen', 5.98, 50.89, []], ['Wesel', 6.62, 51.66, []],
-  ['Sarreguemines', 7.07, 49.11, []], ['Zweibrucken', 7.37, 49.25, []], ['Tienen', 4.94, 50.81, []],
-  ['Mirecourt', 6.13, 48.3, []], ['Arlon', 5.81, 49.68, []],
+    ['Sarreguemines', 7.07, 49.11, []], ['Zweibrucken', 7.37, 49.25, []],
+    ['Arlon', 5.81, 49.68, []],
 ];
 const CAPITALS = { A: 'Cologne', B: 'Paris' };
 
