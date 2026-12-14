@@ -186,7 +186,7 @@ const PLACES = [
   ['Arras', 2.78, 50.29, ['city']], ['Sedan', 4.94, 49.7, ['city']], ['Luxembourg', 6.13, 49.61, ['city']],
   ['Nancy', 6.18, 48.69, ['city']], ['Aachen', 6.08, 50.78, ['city']], ['Dunkirk', 2.37, 51.04, ['city']],
   ['Charleroi', 4.44, 50.41, ['city']], ['Ghent', 3.72, 51.05, ['city']], ['Mons', 3.92, 50.52, ['city']],
-  ['Cambrai', 3.24, 50.17, ['city']], ['Ypres', 2.88, 50.85, []], ['Noyon', 2.99, 49.58, []],
+  ['Cambrai', 3.24, 50.17, ['city']],
   ['Epinal', 6.45, 48.18, ['fortress']], ['Troyes', 4.08, 48.3, ['city']], ['Colmar', 7.36, 48.08, ['city']],
   // More cities (+1 defence) ...
   ['Calais', 1.86, 50.95, ['city']], ['Valenciennes', 3.52, 50.36, ['city']], ['Douai', 3.08, 50.37, ['city']],
@@ -202,18 +202,6 @@ const PLACES = [
   ['Saarbrucken', 7.0, 49.23, ['city']], ['Dortmund', 7.47, 51.51, ['city']], ['Wuppertal', 7.2, 51.26, ['city']],
   ['Kaiserslautern', 7.77, 49.44, ['city']], ['Duren', 6.48, 50.8, ['city']], ['Krefeld', 6.56, 51.33, ['city']],
   ['Saverne', 7.36, 48.74, ['city']], ['Selestat', 7.45, 48.26, ['city']], ['Haguenau', 7.79, 48.82, ['city']],
-  // ... and small towns (no defence bonus, but holding or losing them counts).
-  ['Hazebrouck', 2.54, 50.72, []], ['Armentieres', 2.88, 50.69, []], ['St-Omer', 2.25, 50.75, []],
-  ['Ostend', 2.92, 51.23, []],   ['Peronne', 2.93, 49.93, []], ['Bapaume', 2.85, 50.1, []],
-    ['Chauny', 3.22, 49.62, []], ['Vouziers', 4.7, 49.4, []],
-  ['Ste-Menehould', 4.9, 49.09, []], ['St-Mihiel', 5.54, 48.88, []], ['Pont-a-Mousson', 6.05, 48.9, []],
-    ['Bastogne', 5.72, 50.0, []],
-    ['Chateau-Thierry', 3.4, 49.04, []], ['Vitry', 4.58, 48.72, []],
-    ['Neufchateau', 5.7, 48.35, []], ['St-Die', 6.95, 48.29, []],
-    ['Bitburg', 6.5, 49.97, []],
-  ['Roermond', 5.99, 51.19, []], ['Heerlen', 5.98, 50.89, []], ['Wesel', 6.62, 51.66, []],
-    ['Sarreguemines', 7.07, 49.11, []], ['Zweibrucken', 7.37, 49.25, []],
-    ['Arlon', 5.81, 49.68, []],
 ];
 const CAPITALS = { A: 'Cologne', B: 'Paris' };
 

@@ -1255,8 +1255,13 @@ M19. Relief costs 3 points, a rout costs 7 exhaustion
     at the same balance: 55 -> 14.0 turns (50/50), 65 -> 16.2 (50/50), 75 ->
     18.5 (49/51), 90 -> 21.5 (50/50), 110 -> 25.3 (57/43). The limit was then
     set to 100 (see below).
-M20. Ten bare towns removed
-    Albert, Montdidier, Longwy, Verviers, Provins, St-Avold, Euskirchen, Mayen,
-    Tienen and Mirecourt were small towns on open ground with no terrain chip
-    (the only towns with 0 defence). Removed from data/map.json and from the
-    town list in tools/genmap.mjs (map.json regenerated), leaving 90 places.
+M20. Small towns removed
+    The 24 smallest places (size "town": Ypres, Noyon, Hazebrouck, Armentieres,
+    St-Omer, Ostend, Peronne, Bapaume, Chauny, Vouziers, Ste-Menehould,
+    St-Mihiel, Pont-a-Mousson, Bastogne, Chateau-Thierry, Vitry, Neufchateau,
+    St-Die, Bitburg, Roermond, Wesel, Sarreguemines, Zweibrucken, Arlon, plus
+    the 10 bare ones Albert, Montdidier, Longwy, Verviers, Provins, St-Avold,
+    Euskirchen, Mayen, Tienen, Mirecourt) have no chip of their own from being a
+    town: only cities and above add one. All removed from the town list in
+    tools/genmap.mjs and data/map.json regenerated, leaving 66 places (14 big,
+    52 city). Sim (100 games): cap 100 A 54 / B 46, 24.2 turns; cap 75 49/51.
