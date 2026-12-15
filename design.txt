@@ -1265,3 +1265,41 @@ M20. Small towns removed
     town: only cities and above add one. All removed from the town list in
     tools/genmap.mjs and data/map.json regenerated, leaving 66 places (14 big,
     52 city). Sim (100 games): cap 100 A 54 / B 46, 24.2 turns; cap 75 49/51.
+M21. Ruin, tug of war and chain supply
+    No per-turn tick and no town-exhaustion any more. The break score is
+    casualties + exhaustion; the loser is the side whose score exceeds the
+    other's by its wall (checked at the end of its own turn). Walls start at
+    surrender.margin 20. The first time the enemy takes one of your home towns
+    it is ruined for good: one town chip becomes a permanent trench chip
+    (defence-neutral, cannot be ground or shelled away), and your wall moves in
+    by 2 (city) or 3 (big city), never below 1. Retaking changes nothing.
+    Supply is a chain: depots are the capital and unruined, held home towns
+    outside enemy zones; every supplied stack (and depot) supplies hexes within
+    4 steps (supplyRange 4), enemy stacks block paths, enemy zones stop them.
+    A stack may not walk out of supply (only assault advances/retreats do); a
+    cut-off stack may walk back in. Light supply-route overlay in the UI.
+    Sim (200 games, bot vs bot, Germany A): margin 20 107/93, 17.6 turns;
+    margin 15 100/100, 12.9; margin 25 108/92, 23.5; supply range 5 104/96,
+    17.1. No unfinished games. Open: closing walls over time, a human playtest.
+
+M22. One tug-of-war marker
+    state.marker (positive: A is behind) replaces the two scores. Pushes against
+    the suffering nation: surrender.manPush 1 per man lost, surrender.routPush 7
+    per rout. Relief (3 points) moves the marker 1 back toward the centre only
+    while it is on the relieved nation's side. Ruin still moves walls in (2/3).
+    Sim (120 games, margin 20 unless noted; A wins/B wins, avg turns):
+    man 1 / rout 7: 60/60, 17.6 (same as the two-score model).
+    rout 5: 60/59 (+1 unfinished), 27.4. rout 10: 61/59, 12.7.
+    man 2 / rout 14 / margin 40: 68/52, 18.8.
+    rout 0 / margin 15: 12/87 (+21 unfinished), 71.5 - routs are what end wars.
+    Sim bots: tools/simulate.mjs env MAN, ROUT, MARGIN.
+
+M23. Rout 5, ruin 2/3 chosen
+    surrender.routPush is now 5 (was 7); ruin stays 2 (city) / 3 (big city).
+    Grid (150 games, turn cap 80; A/B wins, avg turns, routs per game):
+    rout 7 ruin 2/3: 77/73, 18.2, 8.3.   rout 5 ruin 2/3: 76/68 (+6 unfinished), 28.2, 14.4.
+    rout 3: 63/64 (+23 unfinished), 46.7.  rout 10: 80/70, 12.9.
+    ruin 4/6 at rout 7: 73/77, 16.2.  ruin 6/9 and up tilts to B (~65/85).
+    A destroyed-stack push (destroyPush) never matters: only 0.2 stacks per game
+    are pocketed against 6-10 routs, so it is not in the config.
+    A smaller rout lengthens the war; killing does not weigh more because of it.

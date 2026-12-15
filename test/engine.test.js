@@ -2,17 +2,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  applyPool, applyToStack, attack, breakScore, cardIssue, chooseMode, countryAt, createGame, discardCard, eligibleStacks, endOrder,
+  applyPool, applyToStack, attack, cardIssue, chooseMode, countryAt, createGame, discardCard, eligibleStacks, endOrder,
   endTurn, featuresAt, fortification, frontOwners, improvise, improviseIssue, inBounds, inEnemyZoc, isCutOff, legalAttacks, legalMerges, legalMoves, legalPrepared, legalSplits,
   mergeStacks, moveStack, cardValue, setIssue, playCard, resolveRetreat, retreatOptions, shell, shellCost,
   shellTargets, splitStack, placeRecruit, recruitSites, recruitsFor,
-  stackAt, strength, terrainAt, terrainBonus, territoryOf, townsLost,
+  stackAt, strength, terrainAt, terrainBonus, territoryOf, wallOf, deficit, isRuined, supplyScan, trenchFloor,
 } from '../js/engine.js';
 import { distance, neighbors } from '../js/hex.js';
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url)));
 const map = read('../data/map.json');
 const config = read('../data/cards.json');
+// The tiny test maps have far-off capitals: a roomy supply range keeps their stacks supplied. Supply tests set their own.
+config.supplyRange = 8;
 // Tests pin their own doctrines so they do not depend on the default scenario in cards.json.
 config.doctrine = {
   A: { cards: { aggressive: 3, reorganizational: 2, defensive: 1, willingness: 0 } },
@@ -449,22 +451,24 @@ test('other actions are blocked while a battle awaits a decision', () => {
   assert.throws(() => attack(state, 'A1', 'B1'));
 });
 
-test('a routed stack costs its nation a flat 7 exhaustion, whatever the attacker paid in men', () => {
+test('a routed stack moves the marker 5 against its nation, whatever the attacker paid in men', () => {
+  // The marker is the men lost on each side plus the rout pushes.
+  const owed = (s) => s.casualties.B - s.casualties.A;
   const won = attack(bare(duelWithReserve(5, 3)), 'A1', 'B1');
-  assert.deepEqual([won.exhaustion.A, won.exhaustion.B], [0, 7]);
   assert.equal(won.casualties.A, 2);
+  assert.equal(deficit(won, 'B'), owed(won) + config.surrender.routPush);
   const pocketed = attack(bare(boxIn(duelWithReserve(5, 3))), 'A1', 'B1');
-  assert.equal(pocketed.exhaustion.B, 7, 'a destroyed stack is routed too');
+  assert.equal(deficit(pocketed, 'B'), owed(pocketed) + config.surrender.routPush, 'a destroyed stack is routed too');
   const ground = attack(bare(duelWithReserve(3, 3)), 'A1', 'B1');
-  assert.deepEqual([ground.exhaustion.A, ground.exhaustion.B], [0, 0], 'a grind routs nobody');
+  assert.equal(deficit(ground, 'B'), owed(ground), 'a grind routs nobody');
 });
 
-test('a prepared assault costs 3 points in all and the attacker 1 man instead of 2; the rout is still 7', () => {
+test('a prepared assault costs 3 points in all and the attacker 1 man instead of 2; the rout is still 5', () => {
   const ace = (state) => play(setDoctrine(state, 'A', { aggressive: 0 }), 'S', 14); // an ace is 3 points here
   const ready = ace(duelWithReserve(5, 3));
   assert.deepEqual(legalPrepared(ready, 'A1').map((s) => s.id), ['B1']);
   const won = attack(ready, 'A1', 'B1', true);
-  assert.deepEqual([won.casualties.A, won.exhaustion.B, won.active.points], [1, 7, 0]);
+  assert.deepEqual([won.casualties.A, deficit(won, 'B'), won.active.points], [1, config.surrender.routPush - 1, 0]);
   assert.ok(won.pending, 'the loser still retreats');
   assert.equal(attack(ready, 'A1', 'B1').casualties.A, 2, 'a plain assault still costs 2 men');
   // Not enough points, or no win: a prepared assault is not on offer.
@@ -651,10 +655,16 @@ test('Logistics: merge and split cost 1 point each, rally 2; level sets the pool
 
 test('Home Front: relief and recruits scale with doctrine', () => {
   const state = setDoctrine(endTurn(duel(3, 3)), 'B', { willingness: 0 }); // Player B: no doctrine: an Ace is 3 points
-  state.exhaustion.B = 1;
+  state.marker = -3; // B is 3 behind
   const front = applyPool(play(state, 'H', 14), 'relief');
-  assert.equal(front.exhaustion.B, 0);
+  assert.equal(deficit(front, 'B'), 2);
   assert.equal(front.active, null, 'relief costs all 3 points, so the order closes');
+  const level = structuredClone(state);
+  level.marker = 0;
+  assert.equal(deficit(applyPool(play(level, 'H', 14), 'relief'), 'B'), 0, 'relief never pushes the marker past the centre');
+  const ahead = structuredClone(state);
+  ahead.marker = 5; // A is behind, B ahead
+  assert.equal(applyPool(play(ahead, 'H', 14), 'relief').marker, 5, 'a nation that is ahead gains nothing from relief');
   const recruit = applyToStack(chooseMode(play(state, 'H', 14), 'recruit'), 'B1');
   assert.equal(recruit.stacks.find((s) => s.id === 'B1').men, 4);
   assert.equal(recruit.active, null, 'recruiting costs 2 as well');
@@ -694,7 +704,6 @@ test('discarding is unlimited and does nothing: no card comes back in its place'
 
 test('each player\'s discard pile is reshuffled into their own deck when it runs out', () => {
   let state = createGame(map, config, 3);
-  state.surrender.threshold = 99999; // exhaustion grows every turn; keep the surrender check harmless
   for (let i = 0; i < 200; i++) { // plenty of draws from 52 cards, so discards must be reshuffled
     state.discards[state.current].push(...state.hands[state.current].splice(0));
     state = endTurn(state);
@@ -706,31 +715,17 @@ test('each player\'s discard pile is reshuffled into their own deck when it runs
     assert.ok(all.every((c) => c.uid.startsWith(`${p}:`)), 'decks never mix');
   }
 });
-test('the exhaustion meter is casualties plus accumulated ticks, and relief cannot cut casualties', () => {
-  const state = duel(3, 3);
-  assert.equal(breakScore(state, 'A'), 0);
-  state.casualties.A = 4;
-  state.exhaustion.A = 3;
-  assert.equal(breakScore(state, 'A'), 7);
-  assert.equal(breakScore(state, 'B'), 0);
-});
-test('a nation breaks at the end of its own turn once its score reaches its threshold', () => {
-  let state = createGame(map, config, 5);
-  state.casualties.A = 500; // A is far past the threshold, B is untouched
-  state = endTurn(state);
-  assert.equal(state.over.loser, 'A');
-  assert.equal(state.over.winner, 'B');
-  assert.match(state.over.reason, /will to fight/);
-  assert.equal(state.over.threshold, config.surrender.threshold);
-  assert.deepEqual(state.over.scores, { A: breakScore(state, 'A'), B: breakScore(state, 'B') });
-  assert.throws(() => endTurn(state));
-  assert.throws(() => discardCard(state, state.hands.A[0].uid));
-  assert.ok(state.hands.A.every((c) => cardIssue(state, c) === 'The game is over'));
+test('men lost push the marker against their nation', () => {
+  const state = duelWithReserve(3, 3);
+  state.defense['2,2'] = 1; // the trench chip takes the hit, so only the attacker bleeds
+  const hit = attack(bare(state), 'A1', 'B1');
+  assert.equal(hit.casualties.A, 1);
+  assert.ok(deficit(hit, 'A') >= config.surrender.manPush);
 });
 
 test('a broken nation only surrenders when its own turn ends, not the enemy\'s', () => {
   let state = createGame(map, config, 5);
-  state.casualties.B = 500;
+  state.marker = -500; // B is far behind
   state = endTurn(state);
   assert.equal(state.over, null);
   assert.equal(state.current, 'B');
@@ -770,7 +765,7 @@ test('a nation with no stacks left is not beaten until its exhaustion breaks it'
   state.stacks = state.stacks.filter((s) => s.owner !== 'A');
   state = endTurn(state);
   assert.equal(state.over, null);
-  state.exhaustion.B = 500;
+  state.marker = -500;
   state = endTurn(state);
   assert.equal(state.over.loser, 'B');
   assert.match(state.over.reason, /will to fight/);
@@ -873,14 +868,34 @@ test('an attacker that wins an empty hex advances into it at full strength', () 
   assert.equal(strength(state, attacker, false), attacker.men + attacker.gear);
 });
 
-test('every turn costs a nation a flat tick of exhaustion, and lost towns add to it', () => {
+test('turns cost nothing by themselves: only men lost, routs and ruined towns move the tug of war', () => {
   let state = duel(3, 3);
-  const tick = config.surrender.turnTick;
+  state = endTurn(endTurn(endTurn(state)));
+  assert.equal(state.marker, 0);
+  assert.equal(deficit(state, 'A'), 0);
+  assert.equal(wallOf(state, 'A'), config.surrender.margin);
+});
+
+test('the marker is positive when A is behind: a nation breaks when it trails by its wall at the end of its own turn', () => {
+  const margin = config.surrender.margin;
+  let state = duel(3, 3);
+  state.marker = margin - 1;
+  assert.equal(deficit(state, 'A'), margin - 1);
+  assert.equal(deficit(state, 'B'), -(margin - 1));
   state = endTurn(state);
-  assert.deepEqual(state.exhaustion, { A: tick, B: 0 }, 'a nation ticks at the end of its own turn');
+  assert.equal(state.over, null, 'one short of the wall');
+  state.marker += 1; // A is now exactly a wall behind, but it is B's turn
   state = endTurn(state);
-  assert.deepEqual(state.exhaustion, { A: tick, B: tick });
-  assert.equal(breakScore(state, 'A'), tick);
+  assert.equal(state.over, null, 'B ends its turn well ahead');
+  state = endTurn(state);
+  assert.equal(state.over.loser, 'A');
+  assert.equal(state.over.winner, 'B');
+  assert.match(state.over.reason, /will to fight/);
+  assert.deepEqual(state.over.walls, { A: margin, B: margin });
+  assert.equal(state.over.marker, margin);
+  assert.throws(() => endTurn(state));
+  assert.throws(() => discardCard(state, state.hands.A[0].uid));
+  assert.ok(state.hands.A.every((c) => cardIssue(state, c) === 'The game is over'));
 });
 test('the map starts with trench chips on the front and deeper ones on the capitals', () => {
   const state = createGame(map, config);
@@ -958,13 +973,13 @@ test('terrain modifiers stack: hills + big river + city fight as 4 chips of defe
 });
 
 // A small map with one named place at (2,2), on Player B's side of the border (columns 0-1 are A's).
-function townGame(size) {
+function townGame(size, terrain = {}) {
   return createGame(
     {
       cols: 7,
       rows: 5,
       borderCol: 1,
-      terrain: {},
+      terrain,
       places: [{ name: 'Testville', col: 2, row: 2, size }],
       capitals: { A: { col: 0, row: 0 }, B: { col: 6, row: 4 } },
       stacks: [
@@ -976,29 +991,54 @@ function townGame(size) {
   );
 }
 
-test('a town starts with its home nation; the enemy takes it by standing on it, and it costs exhaustion every turn', () => {
-  const start = townGame('city');
+test('a town starts with its home nation; the enemy takes it by standing on it, and that ruins it for good', () => {
+  const start = townGame('city', { '2,2': 'city' });
   assert.deepEqual(start.towns.map((t) => [t.home, t.holder]), [['B', 'B']]);
-  assert.equal(townsLost(start, 'B').length, 0);
+  assert.equal(isRuined(start, 2, 2), false);
+  assert.equal(terrainBonus(start, 2, 2), 1);
+  assert.equal(wallOf(start, 'B'), config.surrender.margin);
 
   const taken = moveStack(start, 'A1', 2, 2);
   assert.equal(taken.towns[0].holder, 'A');
-  assert.equal(townsLost(taken, 'B').length, 1);
   assert.ok(taken.log.some((l) => l.includes('captures Testville')));
+  assert.equal(isRuined(taken, 2, 2), true);
+  assert.equal(terrainBonus(taken, 2, 2), 0, 'the town chip is gone...');
+  assert.equal(taken.defense['2,2'], 1, '...and a trench chip took its place');
+  assert.equal(fortification(taken, 2, 2), fortification(start, 2, 2), 'the defence is unchanged');
+  assert.equal(wallOf(taken, 'B'), config.surrender.margin - config.surrender.cityRuin);
+  assert.equal(wallOf(taken, 'A'), config.surrender.margin);
+  assert.ok(taken.log.some((l) => l.includes('Testville is ruined')));
 
-  const tick = config.surrender.turnTick;
-  const bTurn = endTurn(taken);
-  assert.equal(bTurn.exhaustion.B, 0, 'the tick comes at the end of the loser\'s own turn');
-  const again = endTurn(bTurn);
-  assert.equal(again.exhaustion.B, tick + 1, 'the flat tick plus 1 for the lost city');
-  assert.ok(breakScore(again, 'B') > breakScore(bTurn, 'B'), 'exhaustion counts towards the break score');
-  assert.equal(endTurn(endTurn(again)).exhaustion.B, 2 * (tick + 1), 'and it keeps ticking while the town stays lost');
-  assert.equal(again.exhaustion.A, tick, 'A pays only the flat tick');
+  const gone = moveStack(endTurn(endTurn(taken)), 'A1', 1, 2);
+  assert.equal(gone.towns[0].holder, 'B', 'a town reverts to its home nation as soon as the occupying stack leaves');
+  assert.equal(isRuined(gone, 2, 2), true, 'but it stays ruined');
+  assert.equal(gone.defense['2,2'], 1, 'and the ruin chip stays on the empty hex');
+  assert.equal(wallOf(gone, 'B'), wallOf(taken, 'B'));
+  const retaken = moveStack(endTurn(endTurn(gone)), 'A1', 2, 2);
+  assert.equal(wallOf(retaken, 'B'), wallOf(taken, 'B'), 'taking it again moves nothing');
 
-  const heavy = townGame('big');
-  heavy.surrender.bigTownWeight = 2;
-  const big = endTurn(endTurn(moveStack(heavy, 'A1', 2, 2)));
-  assert.equal(big.exhaustion.B, tick + 2, 'a big town can be weighted more than a small one');
+  const big = moveStack(townGame('big', { '2,2': 'bigcity' }), 'A1', 2, 2);
+  assert.equal(terrainBonus(big, 2, 2), 1, 'a big city keeps one of its two chips');
+  assert.equal(big.defense['2,2'], 1);
+  assert.equal(wallOf(big, 'B'), config.surrender.margin - config.surrender.bigRuin);
+  assert.equal(wallOf(big, 'A'), config.surrender.margin);
+});
+
+test('a ruin chip cannot be ground or shelled away, but the hex can still be dug deeper', () => {
+  const state = duel(3, 3, { '2,2': 'city' });
+  state.ruined['2,2'] = true;
+  state.defense['2,2'] = 1;
+  const ground = attack(bare(state), 'A1', 'B1');
+  assert.equal(ground.defense['2,2'], 1, 'the ruin chip stays');
+  assert.equal(ground.stacks.find((s) => s.id === 'B1').men, 2, 'so the grind takes a man instead');
+  state.defense['2,2'] = 2;
+  assert.equal(attack(bare(state), 'A1', 'B1').defense['2,2'], 1, 'a chip above the floor is stripped as usual');
+  const shelling = play(setDoctrine(duel(4, 3, { '2,2': 'city' }), 'A', { aggressive: 3 }), 'S', 9);
+  shelling.ruined['2,2'] = true;
+  shelling.defense['2,2'] = 1;
+  const shelled = shell(shelling, 'A1', 'B1');
+  assert.equal(shelled.defense['2,2'], 1, 'a shell takes a man, not the ruin chip');
+  assert.equal(shelled.stacks.find((s) => s.id === 'B1').men, 2);
 });
 
 // A1 sits at (1,2) behind a wall of B stacks at column 2; A's capital is out of reach on the far side.
@@ -1053,72 +1093,76 @@ test('a stack touching a supplied friendly stack is not cut off, even if that fr
   assert.deepEqual(walled.stacks.slice(0, 2).map((s) => isCutOff(walled, s)), [true, true], 'a surrounded pair is still cut off');
 });
 
-test('supply must reach the capital or a held town within the supply range', () => {
-  const build = (col, places = []) => createGame(
-    { cols: 20, rows: 5, borderCol: 15, terrain: {}, places, capitals: { A: { col: 0, row: 2 }, B: { col: 19, row: 4 } },
-      stacks: [{ owner: 'A', col, row: 2, men: 3 }, { owner: 'B', col: 19, row: 0, men: 3 }] },
-    config,
-  );
-  const cut = (state) => isCutOff(state, state.stacks[0]);
-  assert.equal(cut(build(config.supplyRange)), false, 'just inside the range of the capital');
-  assert.equal(cut(build(config.supplyRange + 1)), true, 'one hex too far');
-  const depot = { col: 10, row: 2, name: 'Depot', size: 'small' };
-  assert.equal(cut(build(14, [depot])), false, 'a held town is a supply depot');
-  const taken = build(14, [depot]);
-  taken.towns[0].holder = 'B';
-  assert.equal(cut(taken), true, 'a town the enemy holds is not');
-});
-
-test('a stack standing on a held town outside enemy zones is supplied by it; one in an enemy zone is not', () => {
-  const build = (col, stacks = [], places = []) => createGame(
-    { cols: 24, rows: 5, borderCol: 5, terrain: {}, places, capitals: { A: { col: 0, row: 2 }, B: { col: 23, row: 4 } },
-      stacks: [{ owner: 'A', col, row: 2, men: 3 }, ...stacks] },
-    config,
-  );
-  const town = { col: 15, row: 2, name: 'Far', size: 'small' };
-  const taken = build(15, [{ owner: 'B', col: 23, row: 0, men: 3 }], [town]);
-  taken.towns[0].holder = 'A';
-  assert.equal(isCutOff(taken, taken.stacks[0]), false, 'a captured town far from home feeds the stack on it');
-  const pressed = build(15, [{ owner: 'B', col: 16, row: 2, men: 3 }, { owner: 'B', col: 23, row: 0, men: 3 }], [town]);
-  pressed.towns[0].holder = 'A';
-  assert.equal(isCutOff(pressed, pressed.stacks[0]), true, 'with an enemy stack next to it the town no longer feeds it');
-  const bare = build(15, [{ owner: 'B', col: 23, row: 0, men: 3 }]);
-  assert.equal(isCutOff(bare, bare.stacks[0]), true, 'without a town it is too far from the capital');
-  // A friendly stack on the depot does not stop a neighbour from drawing on it.
-  const queue = build(14, [{ owner: 'B', col: 23, row: 0, men: 3 }], [town]);
-  queue.towns[0].holder = 'A';
-  queue.stacks.push({ id: 'A9', owner: 'A', col: 15, row: 2, men: 3, gear: 0 });
-  assert.equal(isCutOff(queue, queue.stacks[0]), false);
-});
-
-test('a taken town reverts to its home nation as soon as the occupying stack leaves', () => {
-  const taken = moveStack(townGame('city'), 'A1', 2, 2);
-  assert.equal(taken.towns[0].holder, 'A');
-  const left = moveStack(endTurn(endTurn(taken)), 'A1', 1, 2);
-  assert.equal(left.towns[0].holder, 'B', 'nobody stands on it: it is B\'s again');
-  assert.equal(townsLost(left, 'B').length, 0);
-  assert.equal(townsLost(endTurn(left), 'B').length, 0, 'it costs B nothing once vacated');
-});
-
-test('a neutral town is taken by standing on it: it supplies its holder but costs nobody exhaustion', () => {
+// A 24-hex-wide strip: A's capital at (0,2), B's far away at (23,4). Supply range 4 unless a test says otherwise.
+function strip(stacks, places = [], range = 4) {
   const state = createGame(
-    { cols: 24, rows: 5, borderCol: 5, terrain: {}, places: [{ col: 10, row: 2, name: 'Far', size: 'small' }],
-      capitals: { A: { col: 0, row: 2 }, B: { col: 23, row: 4 } },
-      stacks: [{ owner: 'A', col: 8, row: 2, men: 3 }, { owner: 'B', col: 23, row: 0, men: 3 }] },
+    { cols: 24, rows: 5, borderCol: 11, terrain: {}, places, capitals: { A: { col: 0, row: 2 }, B: { col: 23, row: 4 } },
+      stacks: [...stacks, { owner: 'B', col: 23, row: 0, men: 3 }] },
     config,
   );
-  state.towns[0].home = state.towns[0].holder = null;
-  assert.equal(isCutOff(state, state.stacks[0]), false);
-  const taken = moveStack(state, 'A1', 10, 2);
-  assert.equal(taken.towns[0].holder, 'A');
-  assert.equal(isCutOff(taken, taken.stacks[0]), false, 'the captured town feeds the stack on it');
-  const unheld = structuredClone(taken);
-  unheld.towns[0].holder = null;
-  assert.equal(isCutOff(unheld, unheld.stacks[0]), true, 'without the town it is too far from the capital');
-  assert.deepEqual(['A', 'B'].map((o) => townsLost(taken, o).length), [0, 0]);
-  const left = moveStack(endTurn(endTurn(taken)), 'A1', 11, 2);
-  assert.equal(left.towns[0].holder, null, 'a neutral town goes back to nobody when vacated');
+  state.supplyRange = range;
+  return state;
+}
+const mine = (col, row = 2) => ({ owner: 'A', col, row, men: 3 });
+
+test('supply reaches the capital or a depot town within the supply range', () => {
+  const depot = { col: 10, row: 2, name: 'Depot', size: 'city' };
+  const cut = (state, i = 0) => isCutOff(state, state.stacks[i]);
+  assert.equal(cut(strip([mine(4)])), false, 'just inside the range of the capital');
+  assert.equal(cut(strip([mine(5)])), true, 'one hex too far');
+  assert.equal(cut(strip([mine(13)], [depot])), false, 'a home town that is neither ruined nor held by the enemy is a depot');
+  const ruined = strip([mine(13)], [depot]);
+  ruined.ruined['10,2'] = true;
+  assert.equal(cut(ruined), true, 'a ruined town supplies nobody');
+  const taken = strip([mine(13)], [depot]);
+  taken.towns[0].holder = 'B';
+  assert.equal(cut(taken), true, 'nor does a town the enemy holds');
+  const pressed = strip([mine(13), { owner: 'B', col: neighbors(10, 2)[0].col, row: neighbors(10, 2)[0].row, men: 3 }], [depot]);
+  assert.equal(cut(pressed), true, 'nor one under an enemy zone');
+  const neutral = strip([mine(13)], [depot]);
+  neutral.towns[0].home = neutral.towns[0].holder = null;
+  assert.equal(cut(neutral), true, 'a neutral town was never a depot');
+  const onIt = strip([mine(10)], [depot]);
+  assert.equal(cut(onIt), false, 'a stack standing on a valid depot is supplied by it');
 });
+
+test('supply runs in a chain from stack to stack, and an enemy zone or stack breaks a link', () => {
+  const chain = strip([mine(4), mine(8), mine(12), mine(17)]);
+  assert.deepEqual(chain.stacks.slice(0, 4).map((s) => isCutOff(chain, s)), [false, false, false, true], 'links of 4; a gap of 5 is too much');
+  const lone = strip([mine(8)]);
+  assert.equal(isCutOff(lone, lone.stacks[0]), true, 'without the middle link it is too far from the capital');
+  const short = strip([mine(2), mine(4), mine(7)], [], 2);
+  assert.deepEqual(short.stacks.slice(0, 3).map((s) => isCutOff(short, s)), [false, false, true], 'range 2: the third is 3 away');
+  const guard = neighbors(3, 2).find((n) => n.row === 1);
+  const zoned = strip([mine(2), mine(4), { owner: 'B', col: guard.col, row: guard.row, men: 3 }], [], 2);
+  assert.deepEqual(zoned.stacks.slice(0, 2).map((s) => isCutOff(zoned, s)), [false, true], 'an enemy zone on the only hex between them breaks the link');
+});
+
+test('a stack may not walk out of supply, but it may walk back in', () => {
+  const dests = (state, id = 'A1') => legalMoves(state, id).map((m) => `${m.col},${m.row}`);
+  const edge = strip([mine(4)]);
+  assert.ok(dests(edge).includes('3,2'), 'back toward the capital is fine');
+  assert.ok(!dests(edge).includes('5,2'), 'but not beyond the supply range');
+  assert.ok(!dests(edge).includes('6,2'));
+  const linked = strip([mine(4), mine(3)]);
+  assert.ok(dests(linked, 'A1').includes('6,2'), 'another supplied stack keeps the chain alive');
+  const lost = strip([mine(6)]);
+  assert.equal(isCutOff(lost, lost.stacks[0]), true);
+  assert.ok(dests(lost).includes('4,2'), 'a cut-off stack can walk back into supply');
+  assert.ok(!dests(lost).includes('5,2'), 'but not to another unsupplied hex');
+  assert.ok(!dests(lost).includes('7,2'));
+});
+
+test('supply routes tie every supplied stack to a depot or to the stack that supplies it', () => {
+  const state = strip([mine(2), mine(6), mine(13)]);
+  const { routes, reach } = supplyScan(state, 'A');
+  assert.equal(routes.length, 2, 'the third stack is out of supply');
+  const ends = routes.map((r) => `${r.at(-1).col},${r.at(-1).row}`).sort();
+  assert.deepEqual(ends, ['2,2', '6,2']);
+  assert.ok(routes.every((r) => r.length >= 2 && r.length <= state.supplyRange + 1));
+  assert.ok(reach.has('2,2') && reach.has('6,2') && !reach.has('13,2'));
+});
+
 
 test('a cut-off stack exerts no zone of control', () => {
   const free = duel(3, 3);
@@ -1179,6 +1223,10 @@ test('recruits muster as 1-man stacks in empty home towns, and unplaced ones are
   const taken = structuredClone(state);
   taken.towns.find((t) => t.name === 'Beta').holder = 'B';
   assert.deepEqual(recruitSites(taken).map((h) => h.name), ['Alpha'], 'a town the enemy holds cannot take recruits');
+
+  const ruined = structuredClone(state);
+  ruined.ruined['1,1'] = true;
+  assert.deepEqual(recruitSites(ruined).map((h) => h.name), ['Beta'], 'a ruined town cannot take recruits');
 
   const later = endTurn(endTurn(state));
   assert.equal(later.recruits.A, 1, 'unplaced recruits do not pile up');

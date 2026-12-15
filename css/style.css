@@ -44,6 +44,10 @@ aside { background: var(--panel); padding: 1rem; overflow: auto; }
 aside h2 { font-size: .85rem; text-transform: uppercase; letter-spacing: .08em; opacity: .7; margin: 1rem 0 .4rem; }
 aside h2:first-child { margin-top: 0; }
 #log { padding-left: 1.1rem; font-size: .85rem; margin: 0; }
+.net-note { font-size: .8rem; opacity: .7; margin: 0 0 .4rem; }
+#net-table { border-collapse: collapse; font-size: .85rem; width: 100%; }
+#net-table td { padding: .15rem .4rem; border-bottom: 1px solid rgba(255, 255, 255, .12); }
+#net-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .legend { display: grid; grid-template-columns: auto 1fr; gap: .3rem .6rem; font-size: .85rem; align-items: center; }
 .swatch { width: 1rem; height: 1rem; border-radius: 3px; border: 1px solid #0006; }
 
@@ -140,6 +144,21 @@ aside h2:first-child { margin-top: 0; }
 .stack .count { fill: #fff; font-size: 18px; font-weight: 700; pointer-events: none; paint-order: stroke; stroke: #000a; stroke-width: 2px; }
 
 #status { font-size: .85rem; opacity: .85; padding: .3rem .5rem; }
+#meter { padding: .3rem .5rem 0; }
+.meter-line { display: flex; justify-content: space-between; font-size: .85rem; margin-bottom: .2rem; }
+.meter-line .owner-A { color: #ff7a68; }
+.meter-line .owner-B { color: #6fb0ff; }
+.meter-track { display: flex; gap: 1px; height: 14px; }
+.meter-track .cell { flex: 1; background: #3a4036; border-radius: 1px; }
+.meter-track .cell.mid { background: #6b7366; }
+.meter-track .cell.wall-A { background: var(--a); opacity: .55; }
+.meter-track .cell.wall-B { background: var(--b); opacity: .55; }
+.meter-track .cell.mark { background: #fff; outline: 2px solid #ffd60a; opacity: 1; transform: scaleY(1.5); }
+.supply { fill: none; stroke-width: 3; stroke-opacity: .4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.supply-A { stroke: var(--a); }
+.supply-B { stroke: var(--b); }
+.place.ruined { fill: #8a1c10; }
+.trench-chip.ruin { fill: #8a1c10; }
 #order { background: #12303f; border: 1px solid #7fd1ff; border-radius: 4px; padding: .6rem; margin: .4rem 0; font-size: .9rem; }
 #order[hidden] { display: none; }
 #order p { margin: 0 0 .5rem; }

@@ -13,8 +13,7 @@ export const TERRAIN_BONUS = {
 export const MIN_ATTACKER_MEN = 2;
 // An assault always costs the attacker this many men (and it must keep at least one), whatever the ground.
 export const ASSAULT_COST = 2;
-// A routed stack shakes its nation: this much is added to the loser's exhaustion, whatever the attacker paid.
-export const ROUT_EXHAUSTION = 7;
+// A routed stack shakes its nation: the marker moves `surrender.routPush` against it, whatever the attacker paid.
 // A prepared assault costs the attacker this many men fewer.
 export const PREPARED_SAVING = 1;
 // A hit (a grind or a shell) strips a trench chip, or with none left takes a man, but never below this many men:
@@ -100,42 +99,58 @@ export const EMPTY_HEX_TRENCHES = 1;
 function trimTrenches(state) {
   const occupied = new Set(state.stacks.map((s) => key(s.col, s.row)));
   for (const hex of Object.keys(state.defense)) {
-    if (!occupied.has(hex) && state.defense[hex] > EMPTY_HEX_TRENCHES) state.defense[hex] = EMPTY_HEX_TRENCHES;
+    const [col, row] = hex.split(',').map(Number);
+    const keep = Math.max(EMPTY_HEX_TRENCHES, trenchFloor(state, col, row));
+    if (!occupied.has(hex) && state.defense[hex] > keep) state.defense[hex] = keep;
   }
 }
 
 // Towns: every named place belongs to its default owner (its home soil; neutral towns, in Belgium and the
 // like, to nobody). A town only deviates from that while a stack of another nation stands on it: that stack holds
-// it, and the town reverts the moment the stack leaves or dies. A held town supplies its holder; neutral towns
-// cost nobody exhaustion.
+// it, and the town reverts the moment the stack leaves or dies. The first time an enemy stack takes a home town, the
+// town is ruined for good: one of its town chips becomes a permanent trench chip (see `terrainChips`), it can no
+// longer supply, and its nation's wall in the tug of war moves in (see `wallOf`).
 export function updateTowns(state) {
+  scanCache.delete(state);
   for (const town of state.towns) {
     const stack = stackAt(state, town.col, town.row);
     const holder = stack ? stack.owner : town.home;
     if (holder === town.holder) continue;
     if (stack && stack.owner !== town.home) {
       state.log.push(`${stack.id} captures ${town.name}${town.home ? ` from Player ${town.home}` : ''}`);
+      const hex = key(town.col, town.row);
+      if (town.home && !state.ruined[hex]) {
+        state.ruined[hex] = true;
+        state.defense[hex] = (state.defense[hex] ?? 0) + 1;
+        state.log.push(`${town.name} is ruined: Player ${town.home}'s wall moves in by ${wallPenalty(state, town)}`);
+      }
     }
     town.holder = holder;
   }
 }
 
-// Home towns of `owner` with an enemy stack on them right now, and what they cost it in exhaustion each turn.
-export function townsLost(state, owner) {
-  return state.towns.filter((t) => {
-    const stack = stackAt(state, t.col, t.row);
-    return t.home === owner && stack && stack.owner !== owner;
-  });
+function wallPenalty(state, town) {
+  return town.size === 'big' ? state.surrender.bigRuin : state.surrender.cityRuin;
 }
 
-export function townWeight(state, town) {
-  return town.size === 'big' ? state.surrender.bigTownWeight : state.surrender.townWeight;
+// The tug of war: one signed marker, positive when A is behind. Men lost and routs push it against the nation
+// that suffers them; relief pulls it back toward the centre, but only while it is on the relieved nation's side.
+function pushMarker(state, owner, steps) {
+  state.marker += owner === PLAYERS[0] ? steps : -steps;
 }
 
-// Exhaustion meter: how close a nation is to giving up. Public and compared with one fixed threshold. It is the men
-// the nation has lost plus the accumulated ticks (a flat tick every turn and one per town lost), less relief.
-export function breakScore(state, owner) {
-  return state.casualties[owner] + state.exhaustion[owner];
+// A nation loses at the end of its own turn once the marker has moved against it as far as its wall: `margin`,
+// less what its ruined home towns took off.
+export function wallOf(state, owner) {
+  const ruin = state.towns
+    .filter((t) => t.home === owner && state.ruined[key(t.col, t.row)])
+    .reduce((sum, t) => sum + wallPenalty(state, t), 0);
+  return Math.max(1, state.surrender.margin - ruin);
+}
+
+// How far the marker has moved against `owner` (positive: that nation is behind).
+export function deficit(state, owner) {
+  return owner === PLAYERS[0] ? state.marker : 0 - state.marker;
 }
 
 function endGame(state, loser, reason) {
@@ -143,8 +158,8 @@ function endGame(state, loser, reason) {
     loser,
     winner: PLAYERS.find((p) => p !== loser),
     reason,
-    scores: Object.fromEntries(PLAYERS.map((p) => [p, breakScore(state, p)])),
-    threshold: state.surrender.threshold,
+    marker: state.marker,
+    walls: Object.fromEntries(PLAYERS.map((p) => [p, wallOf(state, p)])),
   };
   state.log.push(`Player ${loser} surrenders (${reason}). Player ${state.over.winner} wins.`);
 }
@@ -220,9 +235,11 @@ export function createGame(map, config, seed = 1) {
     current: PLAYERS[0],
     turn: 1,
     casualties: { A: 0, B: 0 },
-    // Exhaustion: ticks at the end of each of a nation's turns (a flat one, plus one per town the enemy holds); relief eases it.
-    exhaustion: { A: 0, B: 0 },
+    // The tug of war marker: positive when A is behind (see `pushMarker`).
+    marker: 0,
     towns: (map.places ?? []).map((p) => ({ ...p, home: null, holder: null })),
+    // Home towns an enemy stack has taken at some point (by hex key): ruined for good.
+    ruined: {},
     // Recruits: men a nation may muster in empty home towns each turn.
     recruitsPerTurn: config.recruits ?? 0,
     recruits: { A: 0, B: 0 },
@@ -261,7 +278,30 @@ export function featuresAt(state, col, row) {
 
 // Defence from terrain alone: the sum of every modifier on the hex.
 export function terrainBonus(state, col, row) {
-  return featuresAt(state, col, row).reduce((sum, f) => sum + (TERRAIN_BONUS[f] ?? 0), 0);
+  return terrainChips(state, col, row).length;
+}
+
+// A ruined town has traded one of its town chips for a permanent trench chip: the same defence, but the chip is
+// the marker of the ruin and no shell or grind can strip it.
+const TOWN_FEATURES = ['city', 'bigcity', 'fortress'];
+
+export function isRuined(state, col, row) {
+  return Boolean(state.ruined?.[key(col, row)]);
+}
+
+// The terrain chips on a hex, one entry per chip (a modifier worth 2 appears twice), less the town chip a ruin took.
+export function terrainChips(state, col, row) {
+  const chips = featuresAt(state, col, row).flatMap((f) => Array(TERRAIN_BONUS[f] ?? 0).fill(f));
+  if (isRuined(state, col, row)) {
+    const town = chips.findLastIndex((f) => TOWN_FEATURES.includes(f));
+    if (town >= 0) chips.splice(town, 1);
+  }
+  return chips;
+}
+
+// Trench chips no grind or shell can take away: the one a ruin left.
+export function trenchFloor(state, col, row) {
+  return isRuined(state, col, row) ? 1 : 0;
 }
 
 export function stackAt(state, col, row) {
@@ -320,45 +360,96 @@ export function inEnemyZoc(state, owner, col, row, ignoreId = null) {
   });
 }
 
-// The same zone without the cut-off exception. Supply paths are judged against it, which keeps the two rules from
-// depending on each other forever.
-function inRawZoc(state, owner, col, row) {
-  return neighbors(col, row).some((n) => {
-    const s = stackAt(state, n.col, n.row);
-    return s && s.owner !== owner && s.men > 0;
-  });
+// Supply runs in a chain: a stack is supplied if a path of at most supplyRange steps leads from it to a depot, or to
+// another stack of its nation that is supplied. Depots are the capital and the home towns that are neither ruined nor
+// held by an enemy. A path crosses no enemy stack and no enemy zone; the hex of the stack it starts from and of
+// the stack it ends at are exempt (front-line stacks always sit in a zone), and so is the capital. A depot town must lie
+// outside the enemy zones, and a stack standing on a valid depot is supplied by it. Zones count here even when the
+// stack casting them is itself cut off, so supply and zones do not depend on each other. An unsupplied stack is cut off
+// (surrounded or too far from home): it can do nothing and bleeds each turn.
+//
+// The scan runs outward from the depots. `reach` holds every hex a supplied stack (or depot) can reach, so a stack
+// standing there is supplied; `routes` are the paths that tie each supplied stack to what supplies it.
+export function supplyScan(state, owner) {
+  const sig = state.stacks.map((s) => `${s.col},${s.row},${s.owner},${s.men > 0 ? 1 : 0}`).join(';');
+  let entry = scanCache.get(state);
+  if (!entry || entry.sig !== sig) {
+    entry = { sig, scans: {} };
+    scanCache.set(state, entry);
+  }
+  entry.scans[owner] ??= computeSupply(state, owner);
+  return entry.scans[owner];
 }
 
-// Supply: a stack needs a path of at most supplyRange hexes to a supply depot - its capital or a town its nation
-// holds (its own home towns while no enemy stack stands on them, or a neutral town its own stack stands on) - that crosses no enemy zone and no
-// enemy stack. Its own hex is exempt (front-line stacks always sit in a zone) and so is the hex of every adjacent
-// friendly stack, so supply can run along a line of touching stacks. The capital hex itself is exempt too; a town
-// depot must lie outside the enemy zones (a friendly stack standing on it does not matter, and a stack standing on a
-// depot of its own, outside the enemy zones, is supplied by it). A stack with no such path is cut off (surrounded or
-// too far from home): it can do nothing and bleeds each turn.
-export function isCutOff(state, stack) {
-  const cap = state.capitals[stack.owner];
-  const depots = new Set(state.towns.filter((t) => t.holder === stack.owner).map((t) => key(t.col, t.row)));
-  if (depots.has(key(stack.col, stack.row)) && !inRawZoc(state, stack.owner, stack.col, stack.row)) return false;
-  const dist = new Map([[key(stack.col, stack.row), 0]]);
-  const queue = [stack];
-  while (queue.length) {
-    const here = queue.shift();
-    const steps = dist.get(key(here.col, here.row)) + 1;
-    if (steps > state.supplyRange) break;
-    for (const n of neighbors(here.col, here.row)) {
-      const k = key(n.col, n.row);
-      if (dist.has(k) || !inBounds(state, n.col, n.row)) continue;
-      dist.set(k, steps);
-      const other = stackAt(state, n.col, n.row);
-      if (other && other.owner !== stack.owner) continue;
-      if (n.col === cap.col && n.row === cap.row) return false;
-      const free = !inRawZoc(state, stack.owner, n.col, n.row);
-      if (free && depots.has(k)) return false;
-      if (other || free) queue.push(n);
+// A scan is reused while the stacks stand where they stood (the rules ask for supply again and again); capturing a
+// town clears it (see `updateTowns`).
+const scanCache = new WeakMap();
+
+function computeSupply(state, owner) {
+  const occupied = new Map();
+  for (const s of state.stacks) if (s.men > 0) occupied.set(key(s.col, s.row), s);
+  const zocMemo = new Map();
+  const inZone = (col, row) => {
+    const k = key(col, row);
+    if (!zocMemo.has(k)) {
+      zocMemo.set(k, neighbors(col, row).some((n) => {
+        const s = occupied.get(key(n.col, n.row));
+        return s && s.owner !== owner;
+      }));
+    }
+    return zocMemo.get(k);
+  };
+  const reach = new Set();
+  const routes = [];
+  const queued = new Set();
+  const work = [];
+  const addSource = (hex, path) => {
+    const k = key(hex.col, hex.row);
+    if (queued.has(k)) return;
+    queued.add(k);
+    reach.add(k);
+    work.push({ hex, path });
+  };
+  const cap = state.capitals[owner];
+  const capStack = occupied.get(key(cap.col, cap.row));
+  if (!capStack || capStack.owner === owner) addSource(cap, [cap]);
+  for (const t of state.towns) {
+    if (t.home === owner && t.holder === owner && !state.ruined[key(t.col, t.row)] && !inZone(t.col, t.row)) addSource(t, [t]);
+  }
+  for (let i = 0; i < work.length; i++) {
+    const source = work[i];
+    const parent = new Map([[key(source.hex.col, source.hex.row), null]]);
+    let frontier = [source.hex];
+    for (let step = 1; step <= state.supplyRange && frontier.length; step++) {
+      const next = [];
+      for (const from of frontier) {
+        for (const n of neighbors(from.col, from.row)) {
+          const k = key(n.col, n.row);
+          if (parent.has(k) || !inBounds(state, n.col, n.row)) continue;
+          const other = occupied.get(k);
+          if (other && other.owner !== owner) continue;
+          parent.set(k, from);
+          reach.add(k);
+          if (other) {
+            if (!queued.has(k)) {
+              const path = [{ col: n.col, row: n.row }];
+              for (let p = from; p; p = parent.get(key(p.col, p.row))) path.unshift({ col: p.col, row: p.row });
+              routes.push(path);
+              addSource(n, path);
+            }
+          } else if (!inZone(n.col, n.row)) {
+            next.push(n);
+          }
+        }
+      }
+      frontier = next;
     }
   }
-  return !(stack.col === cap.col && stack.row === cap.row);
+  return { reach, routes };
+}
+
+export function isCutOff(state, stack) {
+  return !supplyScan(state, stack.owner).reach.has(key(stack.col, stack.row));
 }
 
 // Hexes a stack can walk or split into: empty and outside every enemy zone.
@@ -622,8 +713,11 @@ function walkReach(state, stack) {
 
 export function legalMoves(state, id) {
   const stack = getStack(state, id);
-  if (!stack || stack.owner !== state.current || state.pending || state.over || !canStep(state, stack) || isCutOff(state, stack)) return [];
-  return [...walkReach(state, stack).values()];
+  if (!stack || stack.owner !== state.current || state.pending || state.over || !canStep(state, stack)) return [];
+  // A stack may not walk out of supply: its destination must be supplied by the others (without this stack).
+  const others = { ...state, stacks: state.stacks.filter((s) => s.id !== id) };
+  const { reach } = supplyScan(others, stack.owner);
+  return [...walkReach(state, stack).values()].filter((m) => reach.has(key(m.col, m.row)));
 }
 
 export function moveStack(state, id, col, row) {
@@ -671,7 +765,7 @@ export function assaultInfo(state, attacker, defender) {
 function attackOk(state, stack, target) {
   const info = assaultInfo(state, stack, target);
   if (info.wins) return stack.men > info.cost;
-  const chips = state.defense[key(target.col, target.row)] ?? 0;
+  const chips = (state.defense[key(target.col, target.row)] ?? 0) - trenchFloor(state, target.col, target.row);
   return (chips > 0 || target.men - 1 >= HIT_FLOOR) && stack.men > 1;
 }
 
@@ -709,6 +803,7 @@ function loseMen(state, stack, count) {
   // Experience cannot exceed the men who carry it.
   stack.gear = Math.min(stack.gear, stack.men);
   state.casualties[stack.owner] += lost;
+  pushMarker(state, stack.owner, lost * state.surrender.manPush);
   return lost;
 }
 
@@ -718,7 +813,7 @@ function loseMen(state, stack, count) {
 // left takes 1 man, never below HIT_FLOOR men. It costs the shooter nothing.
 function shellEffect(state, target) {
   const cost = state.active?.shellCost ?? 2;
-  if ((state.defense[key(target.col, target.row)] ?? 0) > 0) return { kind: 'trench', cost, chips: 1 };
+  if ((state.defense[key(target.col, target.row)] ?? 0) > trenchFloor(state, target.col, target.row)) return { kind: 'trench', cost, chips: 1 };
   if (target.men > HIT_FLOOR) return { kind: 'man', cost };
   return null;
 }
@@ -777,7 +872,7 @@ export function attack(state, attackerId, defenderId, prepared = false) {
   attacker.fought = true;
 
   const hex = key(defender.col, defender.row);
-  const stripped = !info.wins && (next.defense[hex] ?? 0) > 0;
+  const stripped = !info.wins && (next.defense[hex] ?? 0) > trenchFloor(next, defender.col, defender.row);
   if (stripped) next.defense[hex] -= 1;
   const attackerLoss = loseMen(next, attacker, info.wins ? info.cost - (prepared ? PREPARED_SAVING : 0) : 1);
   const defenderLoss = loseMen(next, defender, info.wins ? 0 : stripped ? 0 : 1);
@@ -795,8 +890,8 @@ export function attack(state, attackerId, defenderId, prepared = false) {
       `${attackerId} loses ${attackerLoss}, ${defenderId} loses ${defenderLoss}${stripped ? ', -1 trench chip' : ''}.`,
   );
   if (info.wins) {
-    next.exhaustion[defender.owner] += ROUT_EXHAUSTION;
-    next.log.push(`${defender.owner} is shaken by the rout: exhaustion +${ROUT_EXHAUSTION}`);
+    pushMarker(next, defender.owner, next.surrender.routPush);
+    next.log.push(`${defender.owner} is shaken by the rout: the marker moves ${next.surrender.routPush} against it`);
   }
   if (info.wins && defender.men > 0) {
     if (retreatSites(next, defender, attackerId).length) {
@@ -804,6 +899,7 @@ export function attack(state, attackerId, defenderId, prepared = false) {
       return next;
     }
     const lost = loseMen(next, defender, defender.men);
+    pushMarker(next, defender.owner, next.surrender.destroyPush ?? 0);
     next.log.push(`${defenderId} is pocketed and destroyed (${lost} men lost)`);
   }
   finishBattle(next, battle);
@@ -937,13 +1033,13 @@ export function recruitsFor(state) {
   return state.recruitsPerTurn;
 }
 
-// Where the current player may muster a recruit: an empty town on its own soil that the enemy has not taken, and
-// where a new stack would not be cut off from home.
+// Where the current player may muster a recruit: an empty town on its own soil that the enemy has not taken or
+// ruined, and where a new stack would not be cut off from home.
 export function recruitSites(state) {
   const owner = state.current;
   if (state.over || state.pending || !(state.recruits[owner] > 0)) return [];
-  return state.towns.filter((t) => t.home === owner && t.holder === owner && !stackAt(state, t.col, t.row)
-    && !isCutOff(state, { owner, col: t.col, row: t.row })).map((t) => ({ col: t.col, row: t.row, name: t.name }));
+  return state.towns.filter((t) => t.home === owner &&   t.holder === owner && !isRuined(state, t.col, t.row)
+    && !stackAt(state, t.col, t.row) && !isCutOff(state, { owner, col: t.col, row: t.row })).map((t) => ({ col: t.col, row: t.row, name: t.name }));
 }
 
 // A recruit arrives as a new 1-man stack on an empty home town. Recruits not placed by the end of the turn are lost.
@@ -961,7 +1057,7 @@ export function placeRecruit(state, col, row) {
   return next;
 }
 
-// Pool menu entries that need no target: relief on the home front, which eases the nation's exhaustion.
+// Pool menu entries that need no target: relief on the home front, which pulls the marker back toward the centre.
 export function applyPool(state, mode) {
   const a = state.active;
   if (!a || a.kind !== 'homefront' || !(mode in a.menu) || TARGETED.has(mode) || a.points < a.menu[mode] || state.pending) {
@@ -969,9 +1065,9 @@ export function applyPool(state, mode) {
   }
   const next = structuredClone(state);
   const owner = next.current;
-  const eased = Math.min(a.values.relief, next.exhaustion[owner]);
-  next.exhaustion[owner] -= eased;
-  next.log.push(`${owner} relief: exhaustion -${eased}`);
+  const eased = Math.min(a.values.relief, Math.max(0, deficit(next, owner)));
+  pushMarker(next, owner, -eased);
+  next.log.push(`${owner} relief: the marker moves back by ${eased}`);
   spend(next, next.active.menu[mode]);
   return next;
 }
@@ -1020,19 +1116,9 @@ export function endTurn(state) {
   if (next.over) return next;
   const ender = next.current;
   const enemy = PLAYERS.find((p) => p !== ender);
-  // Exhaustion: every turn costs a nation `turnTick`, and each of its towns an enemy stack stands on costs it a
-  // little more. Casualties add to the meter too (see breakScore).
+  // The nation breaks when the marker has moved against it as far as its wall, checked at the end of its own turn.
   updateTowns(next);
-  const lostTowns = townsLost(next, ender);
-  const townTick = lostTowns.reduce((sum, t) => sum + townWeight(next, t), 0);
-  const tick = next.surrender.turnTick + townTick;
-  next.exhaustion[ender] += tick;
-  next.log.push(
-    `${ender} exhaustion +${tick}` +
-      (townTick ? ` (${lostTowns.length} town${lostTowns.length === 1 ? '' : 's'} lost)` : ''),
-  );
-  // The nation breaks when its exhaustion meter reaches the fixed threshold, checked at the end of its own turn.
-  if (breakScore(next, ender) >= next.surrender.threshold) {
+  if (deficit(next, ender) >= wallOf(next, ender)) {
     endGame(next, ender, 'will to fight broken');
     return next;
   }

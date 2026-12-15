@@ -1,7 +1,7 @@
 // Bot-vs-bot balance check: node tools/simulate.mjs [games] [maxTurns] [slackPerExhaustion]
 import { readFileSync } from 'node:fs';
 import {
-  applyPool, applyToStack, assaultInfo, attack, cardIssue, chooseMode, createGame, discardCard, eligibleStacks,
+  applyPool, applyToStack, assaultInfo, attack, cardIssue, chooseMode, createGame, deficit, discardCard, eligibleStacks,
   endOrder, endTurn, fortification, getStack, improvise,   improviseIssue, legalAttacks, legalMerges, legalMoves,
   mergeStacks, moveStack, setIssue, placeRecruit, playCard, recruitSites, resolveRetreat, retreatOptions, shell,
   shellTargets, HIT_FLOOR, legalPrepared,
@@ -11,14 +11,16 @@ import { distance, key } from '../js/hex.js';
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url)));
 const map = read('../data/map.json');
 const config = read('../data/cards.json');
-// Tuning knobs for experiments: THRESH=n  MIRROR=1 gives both nations the doctrine of A.
-if (process.env.THRESH) config.surrender.threshold = Number(process.env.THRESH);
-// TURNTICK=n overrides the flat exhaustion each nation gains per turn; RELIEF=n the base relief of a Home Front card.
-if (process.env.TURNTICK) config.surrender.turnTick = Number(process.env.TURNTICK);
+// MARGIN=n overrides the tug-of-war wall; MAN=n and ROUT=n the marker push per man lost and per rout; RELIEF=n the base relief of a Home Front card; MIRROR=1 gives both nations the doctrine of A.
+if (process.env.MARGIN) config.surrender.margin = Number(process.env.MARGIN);
+if (process.env.MAN) config.surrender.manPush = Number(process.env.MAN);
+if (process.env.ROUT) config.surrender.routPush = Number(process.env.ROUT);
+if (process.env.DESTROY) config.surrender.destroyPush = Number(process.env.DESTROY);
+if (process.env.CITYRUIN) config.surrender.cityRuin = Number(process.env.CITYRUIN);
+if (process.env.BIGRUIN) config.surrender.bigRuin = Number(process.env.BIGRUIN);
+if (process.env.SUPPLY) config.supplyRange = Number(process.env.SUPPLY);
 if (process.env.RELIEF) config.orders.willingness.relief = Number(process.env.RELIEF);
 if (process.env.MIRROR) config.doctrine.B = structuredClone(config.doctrine.A);
-// TOWNW=small,big overrides the exhaustion a lost town costs each turn.
-if (process.env.TOWNW) [config.surrender.townWeight, config.surrender.bigTownWeight] = process.env.TOWNW.split(',').map(Number);
 // DOCA / DOCB=aggressive:1,defensive:3,... override a nation's doctrine cards. PREPARE=0 stops the bots preparing assaults.
 for (const side of ['A', 'B']) {
   const spec = process.env[`DOC${side}`];
@@ -126,8 +128,8 @@ function poolStep(state) {
     }
     return null;
   }
-  // Home front: relief when exhausted, otherwise a recruit when there is spare strength to add.
-  if (state.exhaustion[owner] > 0 && a.points >= menu.relief) return applyPool(state, 'relief');
+  // Home front: relief when the marker is against us, otherwise a recruit when there is spare strength to add.
+  if (deficit(state, owner) > 0 && a.points >= menu.relief) return applyPool(state, 'relief');
   if (a.points >= menu.recruit) {
     const recruiting = chooseMode(state, 'recruit');
     const target = eligibleStacks(recruiting).filter(front).sort((x, y) => x.men - y.men)[0];
@@ -260,7 +262,11 @@ for (let seed = 1; seed <= games; seed++) {
     reason: state.over?.reason ?? 'turn limit',
     turns: state.turn,
     casualties: { ...state.casualties },
-    exhaustion: { ...state.exhaustion },
+    marker: state.marker,
+    routs: state.log.filter((l) => l.includes('shaken by the rout')).length,
+    destroyed: state.log.filter((l) => l.includes('destroyed')).length,
+    loserWall: state.over ? state.over.walls[state.over.loser] : null,
+    ruined: Object.keys(state.ruined).length,
     log: state.log,
   });
 }
@@ -282,4 +288,7 @@ for (const r of results) reasons[r.reason] = (reasons[r.reason] ?? 0) + 1;
 console.log('reasons:', reasons);
 console.log('avg turns:', avg(results.map((r) => r.turns)));
 console.log('avg casualties A/B:', avg(results.map((r) => r.casualties.A)), avg(results.map((r) => r.casualties.B)));
-console.log('avg exhaustion A/B:', avg(results.map((r) => r.exhaustion.A)), avg(results.map((r) => r.exhaustion.B)));
+console.log('avg final marker |A behind|:', avg(results.map((r) => Math.abs(r.marker))));
+console.log('avg ruined towns:', avg(results.map((r) => r.ruined)));
+console.log('avg routs / destroyed stacks per game:', avg(results.map((r) => r.routs)), avg(results.map((r) => r.destroyed)));
+console.log('avg loser wall at the end:', avg(results.filter((r) => r.loserWall != null).map((r) => r.loserWall)));

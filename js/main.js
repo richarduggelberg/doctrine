@@ -1,10 +1,10 @@
 import {
-  applyPool, applyToStack, attack, breakScore, cardIssue, cardText, chooseMode, createGame, discardCard,
+  applyPool, applyToStack, attack, cardIssue, cardText, chooseMode, createGame, discardCard,
   doctrineLevel, eligibleStacks, endOrder, endTurn, getStack, IMPROVISED_RANK, improvise, improviseIssue, inEnemyZoc, isCutOff,
-  isDirectOrder, legalAttacks, legalPrepared, PREPARED_SAVING,
+  isDirectOrder, legalAttacks, legalPrepared, PREPARED_SAVING, ASSAULT_COST,
   legalMerges, legalMoves, legalSplits, mergeStacks, moveStack, needsTarget, orderInfo, setIssue, playCard,
-  rankLabel, recruitSites, resolveRetreat, retreatOptions, shell, shellTargets, splitStack, strength, terrainBonus, featuresAt, townsLost, assaultInfo,
-  placeRecruit,
+  rankLabel, recruitSites, resolveRetreat, retreatOptions, shell, shellTargets, splitStack, strength, terrainBonus, featuresAt, assaultInfo,
+  placeRecruit, supplyScan, wallOf, deficit, isRuined,
 } from './engine.js';
 import { renderBoard } from './render.js';
 
@@ -28,6 +28,7 @@ const orderText = $('order-text');
 const modesEl = $('modes');
 const endOrderButton = $('end-order');
 const statusLine = $('status');
+const meterEl = $('meter');
 const handEl = $('hand');
 const handTitle = $('hand-title');
 const improviseEl = $('improvise');
@@ -78,9 +79,42 @@ function resetPicks() {
   improviseUids = [];
 }
 
+// The legend's net table, built from the config so it always matches the rules: each action's total marker move, in
+// the attacker's favour (+) or against it (-).
+function drawNetTable() {
+  const { manPush: man, routPush: rout } = state.surrender;
+  const sign = (n) => (n > 0 ? `+${n}` : n < 0 ? `\u2212${-n}` : '0');
+  const assault = rout - ASSAULT_COST * man;
+  const prepared = rout - (ASSAULT_COST - PREPARED_SAVING) * man;
+  const rows = [
+    ['Assault won, loser pays 1 gear to retreat', sign(assault)],
+    ['Assault won, loser pays 1 man to retreat', sign(assault + man)],
+    ['Prepared assault won, loser pays gear', sign(prepared)],
+    ['Prepared assault won, loser pays a man', sign(prepared + man)],
+    [`Assault destroys a stack (no retreat)`, `${sign(assault)} + its men`],
+    ['Grind while the hex has a trench chip', sign(-man)],
+    ['Grind with no chips left', sign(0)],
+    ['Shell a trench chip', sign(0)],
+    ['Shell a man', sign(man)],
+    ['Cut-off stack, no gear left (per turn)', `${sign(man)} to its enemy`],
+    [`First capture of a home city (ruin)`, `wall \u2212${state.surrender.cityRuin}`],
+    [`First capture of a home big city (ruin)`, `wall \u2212${state.surrender.bigRuin}`],
+  ];
+  $('net-table').querySelector('tbody').replaceChildren(...rows.map(([what, net]) => {
+    const tr = document.createElement('tr');
+    for (const text of [what, net]) {
+      const td = document.createElement('td');
+      td.textContent = text;
+      tr.append(td);
+    }
+    return tr;
+  }));
+}
+
 function newGame() {
   state = createGame(map, structuredClone(config), Math.floor(Math.random() * 2 ** 31));
   resetPicks();
+  drawNetTable();
   draw();
 }
 
@@ -116,6 +150,8 @@ function draw() {
     selectedId,
     targets: pending ? retreatOptions(state) : [...t.hexes, ...recruitSites(state)],
     zoc: enemyZone(),
+    supply: $('show-supply').checked && !state.over ? supplyScan(state, state.current).routes : [],
+    supplyOwner: state.current,
     front: $('show-front').checked && !state.over,
     movable: new Set(mover ? state.stacks.filter((s) => legalMoves(state, s.id).length > 0).map((s) => s.id) : []),
     enemyTargets: new Set(t.enemies.map((s) => s.id)),
@@ -162,7 +198,7 @@ function drawInfo() {
       `(${stack.col},${stack.row}). Defends at ${strength(state, stack, true)}.` +
       `${stack.fought ? ' Acted this turn (fought, merged or split): it cannot walk or fight again.' : stack.halted ? ' Halted in an enemy zone.' : stack.stalled ? ' Stopped on rough or fortified ground.' : stack.moved ? ` Walked ${stack.moved} hex(es) this turn: it cannot fight.` : ''}` +
       `${stack.motor ? ` Motorized: ${stack.motor === 2 ? 'two walks' : 'on its second walk'} this turn.` : ''}` +
-      `${isCutOff(state, stack) ? ' SURROUNDED: no supply path home, it can do nothing and bleeds a gear chip, then a man, every turn.' : ''}`,
+      `${isCutOff(state, stack) ? ' OUT OF SUPPLY: no route of up to ' + state.supplyRange + ' hexes to a depot or a supplied stack. It can do nothing but walk back into supply, and it bleeds a gear chip, then a man, every turn.' : ''}`,
   ];
   if (state.active?.kind === 'attack') {
     const prepared = legalPrepared(state, stack.id);
@@ -187,13 +223,33 @@ function doctrineText(owner) {
 
 function drawStatus() {
   const other = state.current === 'A' ? 'B' : 'A';
-  const limit = state.surrender.threshold;
   statusLine.textContent =
     `Doctrine ${state.current}: ${doctrineText(state.current)} | Doctrine ${other}: ${doctrineText(other)} | Orders played: ${state.played} | ` +
     `Deck: ${state.decks[state.current].length} | ` +
     `Player ${other} holds ${state.hands[other].length} cards | ` +
-    `Exhaustion A ${breakScore(state, 'A')}/${limit}, B ${breakScore(state, 'B')}/${limit} (men lost ${state.casualties.A}/${state.casualties.B}) | ` +
-    `Towns occupied: A ${townsLost(state, 'A').length}, B ${townsLost(state, 'B').length}`;
+    `Men lost A ${state.casualties.A}, B ${state.casualties.B} | ` +
+    `Ruined towns: A ${ruinedCount('A')}, B ${ruinedCount('B')}`;
+  drawMeter();
+}
+
+const ruinedCount = (owner) => state.towns.filter((t) => t.home === owner && isRuined(state, t.col, t.row)).length;
+
+// The tug of war: one cell per point between the two walls; the marker sits where A's score less B's puts it, and
+// ruined towns turn the cells behind a nation's wall into wall.
+function drawMeter() {
+  const margin = state.surrender.margin;
+  const wall = { A: wallOf(state, 'A'), B: wallOf(state, 'B') };
+  const lead = -deficit(state, 'A');
+  const mark = Math.max(-margin, Math.min(margin, lead));
+  const cells = [];
+  for (let v = -margin; v <= margin; v++) {
+    const kind = v <= -wall.A ? ' wall wall-A' : v >= wall.B ? ' wall wall-B' : '';
+    cells.push(`<i class="cell${kind}${v === mark ? ' mark' : ''}${v === 0 ? ' mid' : ''}"></i>`);
+  }
+  const text = lead === 0 ? 'level' : `${lead > 0 ? 'A' : 'B'} ahead by ${Math.abs(lead)}`;
+  meterEl.innerHTML =
+    `<div class="meter-line"><b class="owner-A">A breaks at -${wall.A}</b><span>Tug of war: ${lead > 0 ? '+' : ''}${lead} (${text})</span><b class="owner-B">B breaks at +${wall.B}</b></div>` +
+    `<div class="meter-track">${cells.join('')}</div>`;
 }
 
 function drawOrder() {
@@ -244,13 +300,13 @@ function drawOver() {
   $('over-title').textContent = `Player ${over.loser} is defeated - Player ${over.winner} wins`;
   $('over-reason').textContent = over.reason;
   const rows = ['A', 'B']
-    .map((p) => `<tr><td>Player ${p}</td><td>${over.scores[p]}</td><td>${over.threshold}</td></tr>`)
+    .map((p) => `<tr><td>Player ${p}</td><td>${p === 'A' ? over.marker : -over.marker}</td><td>${over.walls[p]}</td></tr>`)
     .join('');
   const doctrines = ['A', 'B']
     .map((p) => `<tr><td>Player ${p}</td><td colspan="2">${doctrineText(p)}</td></tr>`)
     .join('');
   $('over-table').innerHTML =
-    `<tr><th></th><th>Exhaustion</th><th>Limit</th></tr>${rows}` +
+    `<tr><th></th><th>Behind by</th><th>Wall</th></tr>${rows}` +
     `<tr><th></th><th colspan="2">Doctrine</th></tr>${doctrines}`;
 }
 
@@ -430,6 +486,7 @@ modesEl.addEventListener('click', (event) => {
 });
 $('show-zoc').addEventListener('change', draw);
 $('show-front').addEventListener('change', draw);
+$('show-supply').addEventListener('change', draw);
 improviseEl.addEventListener('click', (event) => {
   const button = event.target.closest('[data-improvise-suit]');
   if (button && !button.disabled) {

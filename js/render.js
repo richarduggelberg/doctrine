@@ -1,5 +1,7 @@
 import { center, corners, edgeSegments, key } from './hex.js';
-import { featuresAt, frontOwners, inBounds, isCutOff, strength, TERRAIN_BONUS, territoryOf, countryAt } from './engine.js';
+import {
+  featuresAt, frontOwners, inBounds, isCutOff, isRuined, strength, terrainChips as terrainChipsAt, territoryOf, countryAt, trenchFloor,
+} from './engine.js';
 
 const SIZE = 36;
 const CHIP_RADIUS = 21;
@@ -78,7 +80,14 @@ export function renderBoard(svg, state, view) {
 
   for (const place of scenery.places) {
     const { x, y } = center(place.col, place.row, SIZE);
-    parts.push(`<text class="place ${place.size ?? 'city'}" x="${x}" y="${y - SIZE * 0.62}" text-anchor="middle">${place.name}</text>`);
+    const ruined = isRuined(state, place.col, place.row);
+    parts.push(`<text class="place ${place.size ?? 'city'}${ruined ? ' ruined' : ''}" x="${x}" y="${y - SIZE * 0.62}" text-anchor="middle">${place.name}${ruined ? ' ✕' : ''}</text>`);
+  }
+
+  // Supply routes of the player to move: a light line along each path that ties a stack to its depot or to the stack that supplies it.
+  for (const route of view.supply ?? []) {
+    const line = route.map((h) => { const p = center(h.col, h.row, SIZE); return `${p.x.toFixed(1)},${p.y.toFixed(1)}`; });
+    parts.push(`<polyline class="supply supply-${view.supplyOwner}" points="${line.join(' ')}"/>`);
   }
 
   // A town in enemy hands is outlined in its captor's colour and carries a flag.
@@ -101,10 +110,12 @@ export function renderBoard(svg, state, view) {
   const piles = [];
   for (let row = 0; row < state.rows; row++) {
     for (let col = 0; col < state.cols; col++) {
-      const terrainChips = featuresAt(state, col, row).flatMap((f) => Array(TERRAIN_BONUS[f] ?? 0).fill(`terrain-chip f-${f}`));
-      const trenchChips = state.defense[key(col, row)] ?? 0;
+      const terrainChips = terrainChipsAt(state, col, row).map((f) => `terrain-chip f-${f}`);
+      const trenchCount = state.defense[key(col, row)] ?? 0;
+      const floor = trenchFloor(state, col, row);
+      const trenchChips = [...Array(Math.min(floor, trenchCount)).fill('trench-chip ruin'), ...Array(Math.max(0, trenchCount - floor)).fill('trench-chip')];
       const stack = stackAt.get(key(col, row));
-      if (terrainChips.length || trenchChips || stack) piles.push({ col, row, terrainChips, trenchChips, stack });
+      if (terrainChips.length || trenchChips.length || stack) piles.push({ col, row, terrainChips, trenchChips, stack });
     }
   }
 
@@ -114,7 +125,7 @@ export function renderBoard(svg, state, view) {
     const { x, y } = center(col, row, SIZE);
     const kinds = [
       ...terrainChips,
-      ...Array(trenchChips).fill('trench-chip'),
+      ...trenchChips,
       ...(stack ? [...Array(stack.men).fill('chip'), ...Array(stack.gear).fill('chip gear')] : []),
     ];
     const thickness = kinds.length > 10 ? 3 : CHIP_THICKNESS;
