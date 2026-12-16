@@ -138,18 +138,20 @@ test('five rounds place 10, 8, 6, 4 and 2 men: 30 each, and the end is called fo
   assert.equal(s.mobilization.phase, 'moves');
 });
 
-test('forts: 2 permanent chips per fort, one fort per Defensive level each round, surviving on an empty hex', () => {
+test('forts: 1 permanent chip per fort, one fort per Defensive level each turn, on or next to a settlement, surviving on an empty hex', () => {
   const s0 = begin();
   // autoplace uses the first sites, so the forts go on the last ones and stay empty
   const sites = fortSites(s0).reverse();
+  const towns = s0.towns.filter((t) => t.home === 'B');
+  assert.ok(sites.every((h) => towns.some((t) => distance(t, h) <= 1)));
   const forts = sites.slice(0, 3).reduce((s, h) => placeFort(s, h.col, h.row), s0);
   const [first] = sites;
-  assert.equal(forts.defense[key(first.col, first.row)], 2);
+  assert.equal(forts.defense[key(first.col, first.row)], 1);
   assert.equal(forts.mobilization.left.forts, 0);
   assert.throws(() => placeFort(forts, sites[3].col, sites[3].row), /no forts/i);
   const war = toWar(playRound(forts));
   assert.equal(stackAt(war, first.col, first.row) ?? null, null);
-  assert.equal(endTurn(war).defense[key(first.col, first.row)], 2);
+  assert.equal(endTurn(war).defense[key(first.col, first.row)], 1);
 });
 
 test('Willingness recruits: 1-man stacks on empty home towns, one per level each round', () => {

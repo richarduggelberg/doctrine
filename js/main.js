@@ -156,7 +156,7 @@ function drawMobilize() {
     text = `Mobilization, round ${m.round + 1} of ${rounds}: ${mobilizeStep(m)} places ${m.left.men} more men chips (a stack holds at most ${levels.height}; shift-click fills a hex). ` +
       `Own soil in supply and outside enemy zones only, on or next to one of your settlements, and not touching the border.` +
       `${levels.recruits ? ` Willingness: ${m.left.recruits} recruit(s) on empty home towns, on top of the round.` : ''}` +
-      `${levels.forts ? ` Defence: ${m.left.forts} fort(s) of ${state.mobilizationRules.fortChips} chips, anywhere.` : ''}`;
+      `${levels.forts ? ` Defence: ${m.left.forts} fort chip(s), on or next to a settlement.` : ''}`;
     const mode = (id, label, on, off) => `<button data-mmode="${id}" class="${placeMode === id ? 'on' : ''}" ${off ? 'disabled' : ''}>${label}</button> `;
     buttons.push(mode('men', `Men (${m.left.men})`, true, false));
     if (levels.recruits) buttons.push(mode('recruit', `Recruit (${m.left.recruits})`, true, m.left.recruits <= 0 || musterSites(state).length === 0));

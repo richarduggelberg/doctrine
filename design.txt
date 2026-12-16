@@ -1328,14 +1328,14 @@ M24. MOBILIZATION: PLACING THE ARMIES (BUILT, not playtested)
      neither town stands on the French border. Belgium,
      Luxembourg and the Netherlands stay empty: the war reaches them later.
      Men chips (and so recruits, which stand on towns) go only on or next to
-     one of the player's own settlements; forts may go anywhere in the zone.
+     one of the player's own settlements, forts too.
      The Logistics late moves (item 8) ignore the border rule and may end on
      the front line, but keep the other zone rules.
   4. HEIGHT. A stack may hold at most 4 men, +1 per Offensive level. The cap
      applies ONLY during placement; merging later is unaffected.
-  5. DEFENSIVE - FORTS. Each round, up to Defensive-level forts: a fort is 2
-     defence chips, permanent, placed on any hex of the zone, also an empty
-     one (the empty-hex trim, EMPTY_HEX_TRENCHES in engine.js, must skip them).
+  5. DEFENSIVE - FORTS. Each placing turn, up to Defensive-level fort chips
+     (1 chip per level): a fort chip is permanent defence, placed on or next
+     to a settlement, also on an empty hex (the empty-hex trim, EMPTY_HEX_TRENCHES in engine.js, must skip them).
      [CALL] A grind or shell strips a fort chip like a trench when a defender
      stands on it; an empty fort is untouched. Forts sit outside the per-hex
      trench limit and add to terrain and trenches.

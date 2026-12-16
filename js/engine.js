@@ -1267,16 +1267,21 @@ function newStack(next, owner, col, row, men) {
   return id;
 }
 
+// Hexes on or next to a settlement that belongs to `owner` (home town, not in enemy hands).
+function nearOwnTown(state, owner) {
+  const towns = state.towns.filter((t) => t.home === owner && t.holder === owner);
+  return (h) => towns.some((t) => distance(t, h) <= 1);
+}
+
 // Hexes where the current placer may add men chips: in the zone, on or next to one of their settlements, empty or an
 // own stack below the cap.
 export function placeSites(state) {
   const m = state.mobilization;
   if (!m || m.phase !== 'place' || m.left.men <= 0) return [];
   const cap = mobilizationLevels(state, m.actor).height;
-  const towns = state.towns.filter((t) => t.home === m.actor && t.holder === m.actor);
-  const nearTown = (h) => towns.some((t) => distance(t, h) <= 1);
+  const near = nearOwnTown(state, m.actor);
   return [...placementZone(state, m.actor)].map(toHex)
-    .filter((h) => nearTown(h) && (stackAt(state, h.col, h.row)?.men ?? 0) < cap);
+    .filter((h) => near(h) && (stackAt(state, h.col, h.row)?.men ?? 0) < cap);
 }
 
 // Adds `count` men chips (from this round's quota) to the stack on a hex, creating it if the hex is empty.
@@ -1322,14 +1327,15 @@ export function musterRecruit(state, col, row) {
   return next;
 }
 
-// Where a fort may go: anywhere in the zone, empty or not.
+// Where a fort may go: on or next to a settlement, empty or not.
 export function fortSites(state) {
   const m = state.mobilization;
   if (!m || m.phase !== 'place' || m.left.forts <= 0) return [];
-  return [...placementZone(state, m.actor)].map(toHex);
+  const near = nearOwnTown(state, m.actor);
+  return [...placementZone(state, m.actor)].map(toHex).filter(near);
 }
 
-// A fort is `fortChips` permanent defence chips: they survive on an empty hex and sit outside the trench limit.
+// A fort is `fortChips` (1) permanent defence chip: it survives on an empty hex and sits outside the trench limit.
 export function placeFort(state, col, row) {
   const m = requirePhase(state, 'place');
   if (m.left.forts <= 0) throw new Error('No forts left this round');

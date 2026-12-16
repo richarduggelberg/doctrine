@@ -22,7 +22,7 @@
   },
   "maxLevel": 3,
   "recruits": 1,
-  "mobilization": { "rounds": [10, 8, 6, 4, 2], "baseStack": 4, "fortChips": 2 },
+  "mobilization": { "rounds": [10, 8, 6, 4, 2], "baseStack": 4, "fortChips": 1 },
   "doctrine": {
     "A": { "cards": { "aggressive": 3, "reorganizational": 2, "defensive": 1, "willingness": 0 } },
     "B": { "cards": { "willingness": 3, "defensive": 2, "reorganizational": 1, "aggressive": 0 } }
