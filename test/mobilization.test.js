@@ -203,28 +203,45 @@ test('a doctrine without Logistics or Offensive levels skips those steps', () =>
 
 test('a late move that would cut a chain-supplied stack off from supply is refused', () => {
   const s0 = begin({ ...config, supplyRange: 2 });
-  const before = placementZone(s0, 'B');
+  const before = placementZone(s0, 'B', null, true);
   let s = null;
-  let y = null;
-  for (const hex of before) {
-    const [col, row] = hex.split(',').map(Number);
-    const t = placeMen(s0, col, row);
-    const extra = [...placementZone(t, 'B')].find((h) => !before.has(h));
-    if (extra) {
-      [y] = [extra.split(',').map(Number)];
-      s = placeMen(t, y[0], y[1]);
-      break;
-    }
+  let extra = null;
+  for (const site of placeSites(s0)) {
+    const t = placeMen(s0, site.col, site.row);
+    extra = [...placementZone(t, 'B', null, true)].find((h) => !before.has(h));
+    if (extra) { s = t; break; }
   }
-  assert.ok(s, 'a stack that is only supplied through another');
-  const x = s.stacks.find((st) => st.col !== y[0] || st.row !== y[1]);
+  assert.ok(extra, 'a hex that is only supplied through the first stack');
+  const y = extra.split(',').map(Number);
+  // A stack of the kind a late move can create: supplied only through its neighbour.
+  s.stacks.push({ id: 'B99', owner: 'B', col: y[0], row: y[1], men: 1, gear: 0, moved: 0, motor: 0, halted: false, stalled: false, fought: false, cut: 0 });
+  const x = s.stacks.find((st) => st.id !== 'B99');
   s.mobilization.phase = 'moves';
+  s.mobilization.actor = 'B';
   s.mobilization.left = { men: 0, recruits: 0, forts: 0, moves: 1, gear: 0 };
   s.mobilization.moved = [];
   s.mobilization.queue = [];
   s.mobilization.caller = 'A';
   const far = lateMoveSites(s, x.id).sort((p, q) => distance(q, { col: y[0], row: y[1] }) - distance(p, { col: y[0], row: y[1] }))[0];
   assert.throws(() => lateMove(s, x.id, far.col, far.row), /cut off/i);
+});
+
+test('men go only on or next to a settlement; a late move may use any hex of the zone, front line included', () => {
+  const s = begin();
+  const towns = s.towns.filter((t) => t.home === 'B');
+  const sites = placeSites(s);
+  assert.ok(sites.length > 0);
+  assert.ok(sites.every((h) => towns.some((t) => distance(t, h) <= 1)));
+  const open = [...placementZone(s, 'B')].map((k) => k.split(',').map(Number)).find(([c, r]) => !towns.some((t) => distance(t, { col: c, row: r }) <= 1));
+  assert.throws(() => placeMen(s, open[0], open[1]), /cannot place/i);
+
+  let w = playRound(s);
+  w = callEnd(w, 'A');
+  const mover = w.mobilization.actor;
+  const stack = w.stacks.find((x) => x.owner === mover);
+  const front = lateMoveSites(w, stack.id).filter((h) => neighbors(h.col, h.row).some((n) => territoryOf(w, n.col, n.row) !== mover && countryAt(w, n.col, n.row) !== '~'));
+  assert.ok(front.length > 0, 'the late move reaches hexes on the border');
+  assert.ok(!placementZone(w, mover).has(key(front[0].col, front[0].row)));
 });
 
 test('the 1914 start is still what createGame gives', () => {

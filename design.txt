@@ -1327,6 +1327,10 @@ M24. MOBILIZATION: PLACING THE ARMIES (BUILT, not playtested)
      the hexes west of Thionville and Metz were made German in map.json, so
      neither town stands on the French border. Belgium,
      Luxembourg and the Netherlands stay empty: the war reaches them later.
+     Men chips (and so recruits, which stand on towns) go only on or next to
+     one of the player's own settlements; forts may go anywhere in the zone.
+     The Logistics late moves (item 8) ignore the border rule and may end on
+     the front line, but keep the other zone rules.
   4. HEIGHT. A stack may hold at most 4 men, +1 per Offensive level. The cap
      applies ONLY during placement; merging later is unaffected.
   5. DEFENSIVE - FORTS. Each round, up to Defensive-level forts: a fort is 2

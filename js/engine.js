@@ -1223,13 +1223,14 @@ export function beginMobilization(state) {
   return next;
 }
 
-// Where `owner` may place chips: own territory, inside supply, outside every enemy zone, and not touching the border
-// (a neighbouring hex that is enemy or neutral ground). `ignoreId` leaves one stack out (the one being moved).
-export function placementZone(state, owner, ignoreId = null) {
+// Where `owner` may place chips: own territory, inside supply, outside every enemy zone and, unless `frontline`, not
+// touching the border (a neighbouring hex that is enemy or neutral ground). `ignoreId` leaves one stack out (the one
+// being moved).
+export function placementZone(state, owner, ignoreId = null, frontline = false) {
   const base = ignoreId ? { ...state, stacks: state.stacks.filter((s) => s.id !== ignoreId) } : state;
   const { reach } = supplyScan(base, owner);
   const touchesBorder = (col, row) =>
-    neighbors(col, row).some((n) => inBounds(base, n.col, n.row) && territoryOf(base, n.col, n.row) !== owner);
+    !frontline && neighbors(col, row).some((n) => inBounds(base, n.col, n.row) && territoryOf(base, n.col, n.row) !== owner);
   const zone = new Set();
   for (let row = 0; row < base.rows; row++) {
     for (let col = 0; col < base.cols; col++) {
@@ -1266,12 +1267,16 @@ function newStack(next, owner, col, row, men) {
   return id;
 }
 
-// Hexes where the current placer may add men chips: in the zone, empty or an own stack below the cap.
+// Hexes where the current placer may add men chips: in the zone, on or next to one of their settlements, empty or an
+// own stack below the cap.
 export function placeSites(state) {
   const m = state.mobilization;
   if (!m || m.phase !== 'place' || m.left.men <= 0) return [];
   const cap = mobilizationLevels(state, m.actor).height;
-  return [...placementZone(state, m.actor)].map(toHex).filter((h) => (stackAt(state, h.col, h.row)?.men ?? 0) < cap);
+  const towns = state.towns.filter((t) => t.home === m.actor && t.holder === m.actor);
+  const nearTown = (h) => towns.some((t) => distance(t, h) <= 1);
+  return [...placementZone(state, m.actor)].map(toHex)
+    .filter((h) => nearTown(h) && (stackAt(state, h.col, h.row)?.men ?? 0) < cap);
 }
 
 // Adds `count` men chips (from this round's quota) to the stack on a hex, creating it if the hex is empty.
@@ -1436,7 +1441,7 @@ export function lateMoveSites(state, id) {
   const m = state.mobilization;
   const stack = getStack(state, id);
   if (!m || m.phase !== 'moves' || m.left.moves <= 0 || !stack || stack.owner !== m.actor || m.moved.includes(id)) return [];
-  return [...placementZone(state, m.actor, id)].map(toHex).filter((h) => !stackAt(state, h.col, h.row));
+  return [...placementZone(state, m.actor, id, true)].map(toHex).filter((h) => !stackAt(state, h.col, h.row));
 }
 
 export function lateMove(state, id, col, row) {

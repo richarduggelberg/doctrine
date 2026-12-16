@@ -154,7 +154,7 @@ function drawMobilize() {
   if (m.phase === 'place') {
     if (placeMode === 'recruit' && m.left.recruits <= 0 || placeMode === 'fort' && m.left.forts <= 0) placeMode = 'men';
     text = `Mobilization, round ${m.round + 1} of ${rounds}: ${mobilizeStep(m)} places ${m.left.men} more men chips (a stack holds at most ${levels.height}; shift-click fills a hex). ` +
-      `Own soil in supply and outside enemy zones only.` +
+      `Own soil in supply and outside enemy zones only, on or next to one of your settlements, and not touching the border.` +
       `${levels.recruits ? ` Willingness: ${m.left.recruits} recruit(s) on empty home towns, on top of the round.` : ''}` +
       `${levels.forts ? ` Defence: ${m.left.forts} fort(s) of ${state.mobilizationRules.fortChips} chips, anywhere.` : ''}`;
     const mode = (id, label, on, off) => `<button data-mmode="${id}" class="${placeMode === id ? 'on' : ''}" ${off ? 'disabled' : ''}>${label}</button> `;
@@ -168,7 +168,7 @@ function drawMobilize() {
     if (!last) buttons.push(`<button data-mact="next">Next round (${state.mobilizationRules.rounds[m.round + 1]} men)</button> `);
     for (const p of ['A', 'B']) buttons.push(`<button data-mact="call-${p}">Player ${p} ends mobilization</button> `);
   } else if (m.phase === 'moves') {
-    text = `${mobilizeStep(m)} (Logistics ${levels.moves}): move up to ${m.left.moves} more stack(s) anywhere in your zone. Click a stack, then an empty highlighted hex.`;
+    text = `${mobilizeStep(m)} (Logistics ${levels.moves}): move up to ${m.left.moves} more stack(s) anywhere in your zone, the front line included. Click a stack, then an empty highlighted hex.`;
     buttons.push(`<button data-mact="finish">Done moving</button>`);
   } else {
     text = `${mobilizeStep(m)} (Offensive ${levels.gear}): place ${m.left.gear} more gear chip(s). Click a highlighted stack.`;
