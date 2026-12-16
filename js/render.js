@@ -113,7 +113,12 @@ export function renderBoard(svg, state, view) {
       const terrainChips = terrainChipsAt(state, col, row).map((f) => `terrain-chip f-${f}`);
       const trenchCount = state.defense[key(col, row)] ?? 0;
       const floor = trenchFloor(state, col, row);
-      const trenchChips = [...Array(Math.min(floor, trenchCount)).fill('trench-chip ruin'), ...Array(Math.max(0, trenchCount - floor)).fill('trench-chip')];
+      const fort = Math.min(state.forts?.[key(col, row)] ?? 0, Math.max(0, trenchCount - floor));
+      const trenchChips = [
+        ...Array(Math.min(floor, trenchCount)).fill('trench-chip ruin'),
+        ...Array(fort).fill('trench-chip fort'),
+        ...Array(Math.max(0, trenchCount - floor - fort)).fill('trench-chip'),
+      ];
       const stack = stackAt.get(key(col, row));
       if (terrainChips.length || trenchChips.length || stack) piles.push({ col, row, terrainChips, trenchChips, stack });
     }

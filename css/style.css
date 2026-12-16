@@ -82,6 +82,12 @@ aside h2:first-child { margin-top: 0; }
 .swatch.front { background: linear-gradient(90deg, #ff5a45 50%, #4d9bff 50%); height: .4rem; }
 .swatch.terrain { background: #846f50; border-radius: 50%; }
 .swatch.trench { background: #434343; border-radius: 50%; }
+.swatch.fort { background: #c9a227; border-radius: 50%; }
+.trench-chip.fort { fill: #c9a227; }
+#mobilize { background: #2b2a12; border: 1px solid #d4af37; border-radius: 4px; padding: .6rem; margin: .4rem 0; font-size: .9rem; }
+#mobilize[hidden] { display: none; }
+#mobilize p { margin: 0 0 .5rem; }
+#mobilize button.on { background: #d4af37; color: #000; }
 .swatch.rough { background: #697250; }
 .swatch.fortified { background: #90908b; }
 .swatch.sea { background: #43617b; }

@@ -5,6 +5,8 @@ import {
   legalMerges, legalMoves, legalSplits, mergeStacks, moveStack, needsTarget, orderInfo, setIssue, playCard,
   rankLabel, recruitSites, resolveRetreat, retreatOptions, shell, shellTargets, splitStack, strength, terrainBonus, featuresAt, assaultInfo,
   placeRecruit, supplyScan, wallOf, deficit, isRuined,
+  beginMobilization, callEnd, donePlacing, finishStep, fortSites, gearTargets, lateMove, lateMoveSites, mobilizationLevels,
+  musterRecruit, musterSites, nextRound, placeFort, placeGear, placeMen, placeSites, placementZone,
 } from './engine.js';
 import { renderBoard } from './render.js';
 
@@ -64,6 +66,9 @@ let attackMode = 'attack';
 let setUids = [];
 // Cards picked for improvising (up to two of one suit).
 let improviseUids = [];
+// What a click places during mobilization: 'men', 'recruit' or 'fort'.
+let placeMode = 'men';
+const mobilizeEl = $('mobilize');
 
 async function start() {
   [map, config] = await Promise.all([
@@ -113,9 +118,64 @@ function drawNetTable() {
 
 function newGame() {
   state = createGame(map, structuredClone(config), Math.floor(Math.random() * 2 ** 31));
+  if ($('place-armies').checked) state = beginMobilization(state);
+  placeMode = 'men';
   resetPicks();
   drawNetTable();
   draw();
+}
+
+// While mobilizing: the hexes the active player can click for the current step.
+function mobilizeTargets() {
+  const m = state.mobilization;
+  if (m.phase === 'place') return placeMode === 'recruit' ? musterSites(state) : placeMode === 'fort' ? fortSites(state) : placeSites(state);
+  if (m.phase === 'moves' && selectedId) return lateMoveSites(state, selectedId);
+  return [];
+}
+
+// Stacks the active player can pick in the moves and gear steps.
+function mobilizeStacks() {
+  const m = state.mobilization;
+  if (m.phase === 'moves') return state.stacks.filter((s) => lateMoveSites(state, s.id).length > 0);
+  if (m.phase === 'gear') return gearTargets(state);
+  return [];
+}
+
+const mobilizeStep = (m) => `Player ${m.actor}`;
+
+function drawMobilize() {
+  const m = state.mobilization;
+  mobilizeEl.hidden = !m;
+  if (!m) return;
+  const rounds = state.mobilizationRules.rounds.length;
+  const levels = mobilizationLevels(state, m.actor);
+  const buttons = [];
+  let text;
+  if (m.phase === 'place') {
+    if (placeMode === 'recruit' && m.left.recruits <= 0 || placeMode === 'fort' && m.left.forts <= 0) placeMode = 'men';
+    text = `Mobilization, round ${m.round + 1} of ${rounds}: ${mobilizeStep(m)} places ${m.left.men} more men chips (a stack holds at most ${levels.height}; shift-click fills a hex). ` +
+      `Own soil in supply and outside enemy zones only.` +
+      `${levels.recruits ? ` Willingness: ${m.left.recruits} recruit(s) on empty home towns, on top of the round.` : ''}` +
+      `${levels.forts ? ` Defence: ${m.left.forts} fort(s) of ${state.mobilizationRules.fortChips} chips, anywhere.` : ''}`;
+    const mode = (id, label, on, off) => `<button data-mmode="${id}" class="${placeMode === id ? 'on' : ''}" ${off ? 'disabled' : ''}>${label}</button> `;
+    buttons.push(mode('men', `Men (${m.left.men})`, true, false));
+    if (levels.recruits) buttons.push(mode('recruit', `Recruit (${m.left.recruits})`, true, m.left.recruits <= 0 || musterSites(state).length === 0));
+    if (levels.forts) buttons.push(mode('fort', `Fort (${m.left.forts})`, true, m.left.forts <= 0));
+    buttons.push(`<button data-mact="done">Done placing</button>`);
+  } else if (m.phase === 'between') {
+    const last = m.round + 1 >= rounds;
+    text = `Round ${m.round + 1} of ${rounds} placed. ${last ? '' : 'Either player may end mobilization now (unplaced chips of both are forfeited and the caller moves first), or the next round begins.'}`;
+    if (!last) buttons.push(`<button data-mact="next">Next round (${state.mobilizationRules.rounds[m.round + 1]} men)</button> `);
+    for (const p of ['A', 'B']) buttons.push(`<button data-mact="call-${p}">Player ${p} ends mobilization</button> `);
+  } else if (m.phase === 'moves') {
+    text = `${mobilizeStep(m)} (Logistics ${levels.moves}): move up to ${m.left.moves} more stack(s) anywhere in your zone. Click a stack, then an empty highlighted hex.`;
+    buttons.push(`<button data-mact="finish">Done moving</button>`);
+  } else {
+    text = `${mobilizeStep(m)} (Offensive ${levels.gear}): place ${m.left.gear} more gear chip(s). Click a highlighted stack.`;
+    buttons.push(`<button data-mact="finish">Done with gear</button>`);
+  }
+  $('mobilize-text').textContent = text;
+  $('mobilize-buttons').innerHTML = buttons.join('');
 }
 
 function targetsFor(id) {
@@ -144,24 +204,27 @@ function enemyZone() {
 
 function draw() {
   const pending = state.pending;
+  const mob = state.mobilization;
   const t = targetsFor(selectedId);
-  const mover = !state.active && !pending && !state.over;
+  const mover = !state.active && !pending && !state.over && !mob;
+  const picks = mob ? new Set(mobilizeStacks().map((s) => s.id)) : null;
   renderBoard(svg, state, {
     selectedId,
-    targets: pending ? retreatOptions(state) : [...t.hexes, ...recruitSites(state)],
-    zoc: enemyZone(),
+    targets: mob ? mobilizeTargets() : pending ? retreatOptions(state) : [...t.hexes, ...recruitSites(state)],
+    zoc: mob ? new Set() : enemyZone(),
     supply: $('show-supply').checked && !state.over ? supplyScan(state, state.current).routes : [],
     supplyOwner: state.current,
     front: $('show-front').checked && !state.over,
     movable: new Set(mover ? state.stacks.filter((s) => legalMoves(state, s.id).length > 0).map((s) => s.id) : []),
     enemyTargets: new Set(t.enemies.map((s) => s.id)),
     friendTargets: new Set(t.friends.map((s) => s.id)),
-    eligible: new Set(eligibleStacks(state).map((s) => s.id)),
+    eligible: picks ?? new Set(eligibleStacks(state).map((s) => s.id)),
     loserId: pending?.loserId,
   });
-  turnLabel.textContent = `Turn ${state.turn} - Player ${state.current}`;
+  turnLabel.textContent = mob ? `Mobilization - Player ${state.current}` : `Turn ${state.turn} - Player ${state.current}`;
   turnLabel.className = `owner-${state.current}`;
-  endTurnButton.disabled = Boolean(pending) || Boolean(state.over);
+  endTurnButton.disabled = Boolean(pending) || Boolean(state.over) || Boolean(mob);
+  drawMobilize();
   drawInfo();
   drawStatus();
   drawOrder();
@@ -186,6 +249,13 @@ function canPrepare() {
 }
 
 function drawInfo() {
+  if (state.mobilization) {
+    const stack = selectedId && getStack(state, selectedId);
+    infoPanel.textContent = stack
+      ? `${stack.id}: ${menText(stack.men)} + ${stack.gear} gear at (${stack.col},${stack.row}).`
+      : 'Mobilization: the highlighted hexes are where the current player may act. The armies start with no stacks at all.';
+    return;
+  }
   const stack = selectedId && getStack(state, selectedId);
   const muster = state.recruits[state.current] > 0 && !state.over
     ? ` ${state.recruits[state.current]} recruit(s) to muster: click a highlighted empty home town (${recruitSites(state).length} available).` : '';
@@ -312,6 +382,11 @@ function drawOver() {
 
 function drawHand() {
   const hand = state.hands[state.current];
+  handEl.hidden = handTitle.hidden = Boolean(state.mobilization);
+  if (state.mobilization) {
+    improviseEl.hidden = setEl.hidden = true;
+    return;
+  }
   const [impA, impB] = improviseUids.map((uid) => hand.find((c) => c.uid === uid));
   const suitName = (card) => state.orders[card?.suit]?.name ?? '';
   const picked = setUids.map((uid) => hand.find((c) => c.uid === uid)).filter(Boolean);
@@ -388,7 +463,52 @@ function inList(list, col, row) {
   return list.some((h) => h.col === col && h.row === row);
 }
 
+function mobilizeClick(event) {
+  const m = state.mobilization;
+  const stackEl = event.target.closest('[data-stack]');
+  const hexEl = event.target.closest('[data-col]');
+  if (m.phase === 'gear') {
+    if (stackEl) return attempt(() => placeGear(state, stackEl.dataset.stack));
+    return;
+  }
+  if (m.phase === 'moves' && stackEl && !(selectedId && inList(mobilizeTargets(), ...stackHex(stackEl.dataset.stack)))) {
+    selectedId = selectedId === stackEl.dataset.stack ? null : stackEl.dataset.stack;
+    return draw();
+  }
+  const at = hexEl ? [Number(hexEl.dataset.col), Number(hexEl.dataset.row)] : stackEl ? stackHex(stackEl.dataset.stack) : null;
+  if (!at || !inList(mobilizeTargets(), ...at)) return;
+  const [col, row] = at;
+  if (m.phase === 'moves') {
+    const id = selectedId;
+    return attempt(() => lateMove(state, id, col, row));
+  }
+  if (placeMode === 'recruit') return attempt(() => musterRecruit(state, col, row));
+  if (placeMode === 'fort') return attempt(() => placeFort(state, col, row));
+  const room = mobilizationLevels(state, m.actor).height - (state.stacks.find((s) => s.col === col && s.row === row)?.men ?? 0);
+  attempt(() => placeMen(state, col, row, event.shiftKey ? Math.max(1, Math.min(m.left.men, room)) : 1));
+}
+
+const stackHex = (id) => {
+  const s = getStack(state, id);
+  return [s.col, s.row];
+};
+
+mobilizeEl.addEventListener('click', (event) => {
+  const mode = event.target.closest('[data-mmode]');
+  if (mode) {
+    placeMode = mode.dataset.mmode;
+    return draw();
+  }
+  const act = event.target.closest('[data-mact]')?.dataset.mact;
+  if (!act) return;
+  if (act === 'done') attempt(() => donePlacing(state));
+  else if (act === 'next') attempt(() => nextRound(state));
+  else if (act === 'finish') attempt(() => finishStep(state));
+  else if (act.startsWith('call-')) attempt(() => callEnd(state, act.slice(5)));
+});
+
 svg.addEventListener('click', (event) => {
+  if (state.mobilization) return mobilizeClick(event);
   if (state.pending) {
     const hexEl = event.target.closest('[data-col]');
     if (hexEl) {

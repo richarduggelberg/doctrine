@@ -94,13 +94,18 @@ export function countryAt(state, col, row) {
 }
 
 // Trenches only hold while someone is in them: an empty hex keeps at most one chip, however it was vacated
-// (walked off, retreated, merged away or destroyed).
+// (walked off, retreated, merged away or destroyed). Fort chips (see `placeFort`) are the exception: they stay.
 export const EMPTY_HEX_TRENCHES = 1;
 function trimTrenches(state) {
   const occupied = new Set(state.stacks.map((s) => key(s.col, s.row)));
   for (const hex of Object.keys(state.defense)) {
     const [col, row] = hex.split(',').map(Number);
-    const keep = Math.max(EMPTY_HEX_TRENCHES, trenchFloor(state, col, row));
+    const floor = trenchFloor(state, col, row);
+    // A fort chip that a grind or shell stripped is gone from the record too.
+    const forts = Math.min(state.forts?.[hex] ?? 0, Math.max(0, state.defense[hex] - floor));
+    if (forts) state.forts[hex] = forts;
+    else if (state.forts) delete state.forts[hex];
+    const keep = Math.max(EMPTY_HEX_TRENCHES, floor + forts);
     if (!occupied.has(hex) && state.defense[hex] > keep) state.defense[hex] = keep;
   }
 }
@@ -211,6 +216,13 @@ export function createGame(map, config, seed = 1) {
     stacks,
     idCounters: counters,
     defense: { ...map.defense },
+    // Fort chips among the defence chips of a hex (by hex key): they survive on an empty hex and do not count
+    // against the trench limit of an order.
+    forts: {},
+    mobilizationRules: { rounds: [10, 8, 6, 4, 2], baseStack: 4, fortChips: 2, ...config.mobilization },
+    mobilization: null,
+    // The player who moves first; the turn counter goes up whenever this player's turn starts.
+    firstMover: PLAYERS[0],
     // Free movement: hexes a stack may walk per turn. Entering an enemy zone is free but ends the walk.
     move: config.move ?? 2,
     orders: Object.fromEntries(
@@ -493,6 +505,7 @@ function eligible(state, kind, stack, ctx) {
 // Why these order cards cannot be played right now, or null if they can. `cards` is one card, or several
 // same-suit cards played together as a set.
 function playIssue(state, cards) {
+  if (state.mobilization) return 'The armies are still mobilizing';
   if (state.over) return 'The game is over';
   if (state.pending) return 'Resolve the battle first';
   if (state.active) return 'Finish the current order first';
@@ -615,7 +628,7 @@ export function endOrder(state) {
 // Discarding any number of cards is allowed, but it does nothing (no replacement): it only makes room in the hand.
 export function discardCard(state, uid) {
   const card = state.hands[state.current].find((c) => c.uid === uid);
-  if (!card || state.pending || state.over) throw new Error('Cannot discard');
+  if (!card || state.pending || state.over || state.mobilization) throw new Error('Cannot discard');
   const next = structuredClone(state);
   next.hands[next.current] = next.hands[next.current].filter((c) => c.uid !== uid);
   next.discards[next.current].push(card);
@@ -634,7 +647,7 @@ function poolOptions(state, mode, stack) {
   if (isCutOff(state, stack)) return [];
   const { values } = state.active;
   switch (mode) {
-    case 'trench': return (state.defense[key(stack.col, stack.row)] ?? 0) < values.limit ? [stack] : [];
+    case 'trench': return (state.defense[key(stack.col, stack.row)] ?? 0) - (state.forts[key(stack.col, stack.row)] ?? 0) < values.limit ? [stack] : [];
     case 'motor': return canAct(stack) ? [stack] : [];
     case 'rally': return stack.gear < Math.min(values.limit, stack.men) ? [stack] : [];
     case 'merge': return canAct(stack) ? adjacentStacks(state, stack, true) : [];
@@ -713,7 +726,7 @@ function walkReach(state, stack) {
 
 export function legalMoves(state, id) {
   const stack = getStack(state, id);
-  if (!stack || stack.owner !== state.current || state.pending || state.over || !canStep(state, stack)) return [];
+  if (!stack || stack.owner !== state.current || state.pending || state.over || state.mobilization || !canStep(state, stack)) return [];
   // A stack may not walk out of supply: its destination must be supplied by the others (without this stack).
   const others = { ...state, stacks: state.stacks.filter((s) => s.id !== id) };
   const { reach } = supplyScan(others, stack.owner);
@@ -1037,7 +1050,7 @@ export function recruitsFor(state) {
 // ruined, and where a new stack would not be cut off from home.
 export function recruitSites(state) {
   const owner = state.current;
-  if (state.over || state.pending || !(state.recruits[owner] > 0)) return [];
+  if (state.over || state.pending || state.mobilization || !(state.recruits[owner] > 0)) return [];
   return state.towns.filter((t) => t.home === owner &&   t.holder === owner && !isRuined(state, t.col, t.row)
     && !stackAt(state, t.col, t.row) && !isCutOff(state, { owner, col: t.col, row: t.row })).map((t) => ({ col: t.col, row: t.row, name: t.name }));
 }
@@ -1108,6 +1121,7 @@ export function applyToStack(state, id) {
 }
 
 export function endTurn(state) {
+  if (state.mobilization) throw new Error('The armies are still mobilizing');
   if (state.pending) throw new Error('Resolve the battle first');
   if (state.over) throw new Error('The game is over');
   const next = structuredClone(state);
@@ -1123,7 +1137,7 @@ export function endTurn(state) {
     return next;
   }
   next.current = enemy;
-  if (next.current === PLAYERS[0]) next.turn += 1;
+  if (next.current === next.firstMover) next.turn += 1;
   next.played = 0;
   // Surrounded stacks bleed at the start of each of their owner's turns: a gear chip first, then a man every turn.
   for (const stack of next.stacks.filter((s) => s.owner === next.current)) {
@@ -1154,5 +1168,307 @@ export function endTurn(state) {
   next.recruits[ender] = 0;
   next.recruits[next.current] = recruitsFor(next);
   next.log.push(`Turn ${next.turn}: Player ${next.current} (${next.recruits[next.current]} recruits to muster)`);
+  return next;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Mobilization: the armies are placed before the war (design.txt M24). `beginMobilization` empties the map and
+// opens rounds in which the players place men chips alternately; each doctrine adds one feature that scales with its
+// level. When the end is called (between rounds, or after the last one), unplaced chips are forfeited, Logistics
+// moves and Offensive gear follow, and the war starts with the caller.
+// state.mobilization: { phase: 'place' | 'between' | 'moves' | 'gear', round, order: [first, last], actor,
+// left: { men, recruits, forts, moves, gear }, caller, queue: [[phase, owner]...], moved: [stack ids] }.
+// ---------------------------------------------------------------------------------------------------------------
+
+// What each doctrine gives during mobilization, by level: the stack cap, forts and recruits per round, stacks moved
+// after the call and gear chips placed after that.
+export function mobilizationLevels(state, owner) {
+  const level = (suit) => doctrineLevel(state, owner, suit);
+  return {
+    height: state.mobilizationRules.baseStack + level('aggressive'),
+    forts: level('defensive'),
+    recruits: level('willingness'),
+    moves: level('reorganizational'),
+    gear: level('aggressive'),
+  };
+}
+
+// The higher Logistics level places last in a round. With equal levels the order alternates every round, and the
+// first round is decided by the seed.
+function roundOrder(state, previous) {
+  const [a, b] = PLAYERS.map((p) => doctrineLevel(state, p, 'reorganizational'));
+  if (a !== b) return a > b ? [PLAYERS[1], PLAYERS[0]] : [PLAYERS[0], PLAYERS[1]];
+  if (previous) return [...previous].reverse();
+  return nextRandom(state) < 0.5 ? [...PLAYERS] : [...PLAYERS].reverse();
+}
+
+function placing(next, owner) {
+  const m = next.mobilization;
+  const levels = mobilizationLevels(next, owner);
+  m.actor = owner;
+  m.phase = 'place';
+  next.current = owner;
+  m.left = { men: next.mobilizationRules.rounds[m.round], recruits: levels.recruits, forts: levels.forts, moves: 0, gear: 0 };
+}
+
+export function beginMobilization(state) {
+  const next = structuredClone(state);
+  next.stacks = [];
+  next.idCounters = { A: 0, B: 0 };
+  next.recruits = { A: 0, B: 0 };
+  next.forts = {};
+  next.mobilization = { phase: 'place', round: 0, order: roundOrder(next, null), actor: null, left: null, caller: null, queue: [], moved: [] };
+  placing(next, next.mobilization.order[0]);
+  next.log = [`Mobilization, round 1 of ${next.mobilizationRules.rounds.length}: Player ${next.current} places first`];
+  return next;
+}
+
+// Where `owner` may place chips: own territory, inside supply, outside every enemy zone, and not touching the border
+// (a neighbouring hex that is enemy or neutral ground). `ignoreId` leaves one stack out (the one being moved).
+export function placementZone(state, owner, ignoreId = null) {
+  const base = ignoreId ? { ...state, stacks: state.stacks.filter((s) => s.id !== ignoreId) } : state;
+  const { reach } = supplyScan(base, owner);
+  const touchesBorder = (col, row) =>
+    neighbors(col, row).some((n) => inBounds(base, n.col, n.row) && territoryOf(base, n.col, n.row) !== owner);
+  const zone = new Set();
+  for (let row = 0; row < base.rows; row++) {
+    for (let col = 0; col < base.cols; col++) {
+      if (!inBounds(base, col, row) || territoryOf(base, col, row) !== owner) continue;
+      const there = stackAt(base, col, row);
+      if (!reach.has(key(col, row)) || inEnemyZoc(base, owner, col, row) || (there && there.owner !== owner) || touchesBorder(col, row)) continue;
+      zone.add(key(col, row));
+    }
+  }
+  return zone;
+}
+
+const toHex = (hexKey) => {
+  const [col, row] = hexKey.split(',').map(Number);
+  return { col, row };
+};
+
+// The action is only legal in this phase, and only the actor may act.
+function requirePhase(state, phase) {
+  const m = state.mobilization;
+  if (!m || m.phase !== phase) throw new Error(`Not possible now: ${phase === 'between' ? 'wait for the end of a round (between rounds)' : `this is not the ${phase} step`}`);
+  return m;
+}
+
+// Placing or moving must leave every stack of both players in supply.
+function requireSupplied(next) {
+  const cut = next.stacks.find((s) => isCutOff(next, s));
+  if (cut) throw new Error(`${cut.id} would be cut off from supply`);
+}
+
+function newStack(next, owner, col, row, men) {
+  const id = `${owner}${++next.idCounters[owner]}`;
+  next.stacks.push({ id, owner, col, row, men, gear: 0, moved: 0, motor: 0, halted: false, stalled: false, fought: false, cut: 0 });
+  return id;
+}
+
+// Hexes where the current placer may add men chips: in the zone, empty or an own stack below the cap.
+export function placeSites(state) {
+  const m = state.mobilization;
+  if (!m || m.phase !== 'place' || m.left.men <= 0) return [];
+  const cap = mobilizationLevels(state, m.actor).height;
+  return [...placementZone(state, m.actor)].map(toHex).filter((h) => (stackAt(state, h.col, h.row)?.men ?? 0) < cap);
+}
+
+// Adds `count` men chips (from this round's quota) to the stack on a hex, creating it if the hex is empty.
+export function placeMen(state, col, row, count = 1) {
+  const m = requirePhase(state, 'place');
+  if (!placeSites(state).some((h) => h.col === col && h.row === row)) throw new Error(`Cannot place men at ${col},${row}`);
+  const cap = mobilizationLevels(state, m.actor).height;
+  const existing = stackAt(state, col, row)?.men ?? 0;
+  if (existing + count > cap) throw new Error(`A stack holds at most ${cap} men`);
+  if (count > m.left.men) throw new Error(`Only ${m.left.men} men left to place`);
+  const next = structuredClone(state);
+  const stack = stackAt(next, col, row);
+  if (stack) stack.men += count;
+  else newStack(next, m.actor, col, row, count);
+  next.mobilization.left.men -= count;
+  requireSupplied(next);
+  updateTowns(next);
+  next.log.push(`${m.actor} places ${count} ${count === 1 ? 'man' : 'men'} at (${col},${row})`);
+  return next;
+}
+
+// Empty home towns where a Willingness recruit may stand (the zone rules apply).
+export function musterSites(state) {
+  const m = state.mobilization;
+  if (!m || m.phase !== 'place' || m.left.recruits <= 0) return [];
+  const zone = placementZone(state, m.actor);
+  return state.towns
+    .filter((t) => t.home === m.actor && t.holder === m.actor && !stackAt(state, t.col, t.row) && zone.has(key(t.col, t.row)))
+    .map((t) => ({ col: t.col, row: t.row, name: t.name }));
+}
+
+// A Willingness recruit: a new 1-man stack on an empty home town, on top of the round's men.
+export function musterRecruit(state, col, row) {
+  const m = requirePhase(state, 'place');
+  if (m.left.recruits <= 0) throw new Error('No recruits left this round');
+  if (!musterSites(state).some((h) => h.col === col && h.row === row)) throw new Error(`Cannot muster a recruit at ${col},${row}`);
+  const next = structuredClone(state);
+  const id = newStack(next, m.actor, col, row, 1);
+  next.mobilization.left.recruits -= 1;
+  requireSupplied(next);
+  updateTowns(next);
+  next.log.push(`${id} (1 recruit) musters at ${next.towns.find((t) => t.col === col && t.row === row).name}`);
+  return next;
+}
+
+// Where a fort may go: anywhere in the zone, empty or not.
+export function fortSites(state) {
+  const m = state.mobilization;
+  if (!m || m.phase !== 'place' || m.left.forts <= 0) return [];
+  return [...placementZone(state, m.actor)].map(toHex);
+}
+
+// A fort is `fortChips` permanent defence chips: they survive on an empty hex and sit outside the trench limit.
+export function placeFort(state, col, row) {
+  const m = requirePhase(state, 'place');
+  if (m.left.forts <= 0) throw new Error('No forts left this round');
+  if (!fortSites(state).some((h) => h.col === col && h.row === row)) throw new Error(`Cannot place a fort at ${col},${row}`);
+  const next = structuredClone(state);
+  const hex = key(col, row);
+  const chips = next.mobilizationRules.fortChips;
+  next.defense[hex] = (next.defense[hex] ?? 0) + chips;
+  next.forts[hex] = (next.forts[hex] ?? 0) + chips;
+  next.mobilization.left.forts -= 1;
+  next.log.push(`${m.actor} builds a fort at (${col},${row})`);
+  return next;
+}
+
+// The actor is done for this round: the quota must be placed unless no hex can take another chip. The first placer
+// hands over to the second; after the second the round is over.
+export function donePlacing(state) {
+  const m = requirePhase(state, 'place');
+  if (m.left.men > 0 && placeSites(state).length > 0) throw new Error(`Place all ${m.left.men} men first`);
+  const next = structuredClone(state);
+  const nm = next.mobilization;
+  if (m.actor === m.order[0]) {
+    placing(next, m.order[1]);
+    return next;
+  }
+  nm.phase = 'between';
+  nm.left = { men: 0, recruits: 0, forts: 0, moves: 0, gear: 0 };
+  next.log.push(`Round ${m.round + 1} placed: either player may end mobilization`);
+  // After the last round there is nothing left to wait for: the player who placed first calls it.
+  if (m.round + 1 >= next.mobilizationRules.rounds.length) return finishCall(next, m.order[0]);
+  return next;
+}
+
+export function nextRound(state) {
+  const m = requirePhase(state, 'between');
+  if (m.round + 1 >= state.mobilizationRules.rounds.length) throw new Error('That was the last round');
+  const next = structuredClone(state);
+  const nm = next.mobilization;
+  nm.round += 1;
+  nm.order = roundOrder(next, m.order);
+  placing(next, nm.order[0]);
+  next.log.push(`Round ${nm.round + 1}: Player ${nm.actor} places first`);
+  return next;
+}
+
+// Either player ends mobilization between rounds. Unplaced chips of both are forfeited, and the caller moves first.
+export function callEnd(state, owner) {
+  requirePhase(state, 'between');
+  if (!PLAYERS.includes(owner)) throw new Error('Unknown player');
+  return finishCall(structuredClone(state), owner);
+}
+
+function finishCall(next, caller) {
+  const m = next.mobilization;
+  const other = PLAYERS.find((p) => p !== caller);
+  m.caller = caller;
+  m.queue = [['moves', other], ['moves', caller], ['gear', other], ['gear', caller]];
+  next.log.push(`Player ${caller} ends mobilization and will move first; unplaced chips are forfeited`);
+  advanceStep(next);
+  return next;
+}
+
+// Runs the next step that its owner has anything to do in; when none are left the war starts.
+function advanceStep(next) {
+  const m = next.mobilization;
+  while (m.queue.length) {
+    const [phase, owner] = m.queue.shift();
+    const amount = mobilizationLevels(next, owner)[phase];
+    if (amount <= 0) continue;
+    m.phase = phase;
+    m.actor = owner;
+    next.current = owner;
+    m.moved = [];
+    m.left = { men: 0, recruits: 0, forts: 0, moves: phase === 'moves' ? amount : 0, gear: phase === 'gear' ? amount : 0 };
+    next.log.push(phase === 'moves'
+      ? `Player ${owner} may move ${amount} stack${amount === 1 ? '' : 's'}`
+      : `Player ${owner} may place ${amount} gear`);
+    return;
+  }
+  startWar(next);
+}
+
+function startWar(next) {
+  const caller = next.mobilization.caller;
+  for (const stack of next.stacks) Object.assign(stack, { moved: 0, motor: 0, halted: false, stalled: false, fought: false });
+  next.mobilization = null;
+  next.firstMover = caller;
+  next.current = caller;
+  next.turn = 1;
+  next.played = 0;
+  next.recruits = { A: 0, B: 0 };
+  next.recruits[caller] = recruitsFor(next);
+  trimTrenches(next);
+  updateTowns(next);
+  next.log.push(`The war begins: Player ${caller} moves first`);
+}
+
+// Ends the current Logistics or Offensive step (what is left of it is lost).
+export function finishStep(state) {
+  const m = state.mobilization;
+  if (!m || (m.phase !== 'moves' && m.phase !== 'gear')) throw new Error('No step to finish');
+  const next = structuredClone(state);
+  advanceStep(next);
+  return next;
+}
+
+// Empty hexes an own stack may be moved to after the call (it counts as the stack's one move).
+export function lateMoveSites(state, id) {
+  const m = state.mobilization;
+  const stack = getStack(state, id);
+  if (!m || m.phase !== 'moves' || m.left.moves <= 0 || !stack || stack.owner !== m.actor || m.moved.includes(id)) return [];
+  return [...placementZone(state, m.actor, id)].map(toHex).filter((h) => !stackAt(state, h.col, h.row));
+}
+
+export function lateMove(state, id, col, row) {
+  const m = requirePhase(state, 'moves');
+  if (!lateMoveSites(state, id).some((h) => h.col === col && h.row === row)) throw new Error(`Cannot move ${id} to ${col},${row}`);
+  const next = structuredClone(state);
+  const stack = getStack(next, id);
+  next.log.push(`${id} moves (${stack.col},${stack.row}) -> (${col},${row})`);
+  stack.col = col;
+  stack.row = row;
+  next.mobilization.moved.push(id);
+  next.mobilization.left.moves -= 1;
+  requireSupplied(next);
+  trimTrenches(next);
+  updateTowns(next);
+  return next;
+}
+
+// Own stacks that can still take a gear chip (gear never exceeds men).
+export function gearTargets(state) {
+  const m = state.mobilization;
+  if (!m || m.phase !== 'gear' || m.left.gear <= 0) return [];
+  return state.stacks.filter((s) => s.owner === m.actor && s.gear < s.men);
+}
+
+export function placeGear(state, id) {
+  const m = requirePhase(state, 'gear');
+  if (m.left.gear <= 0) throw new Error('No gear left to place');
+  if (!gearTargets(state).some((s) => s.id === id)) throw new Error(`${id} cannot take more gear`);
+  const next = structuredClone(state);
+  getStack(next, id).gear += 1;
+  next.mobilization.left.gear -= 1;
+  next.log.push(`${id} receives 1 gear`);
   return next;
 }
