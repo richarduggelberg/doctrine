@@ -70,11 +70,29 @@ let improviseUids = [];
 let placeMode = 'men';
 const mobilizeEl = $('mobilize');
 
+const TUNABLE = ['routPush', 'cityRuin', 'bigRuin'];
+const TUNING_KEY = 'doctrine.surrender';
+
+// Rout and ruin points can be adjusted in the UI; the choice is kept in localStorage and applies to the config.
+function loadTuning() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(TUNING_KEY)) ?? {}; } catch { /* no saved values */ }
+  for (const name of TUNABLE) {
+    if (Number.isInteger(saved[name]) && saved[name] >= 0) config.surrender[name] = saved[name];
+  }
+}
+
+function syncTuning() {
+  for (const input of document.querySelectorAll('[data-tune]')) input.value = state.surrender[input.dataset.tune];
+  for (const el of document.querySelectorAll('[data-surrender]')) el.textContent = state.surrender[el.dataset.surrender];
+}
+
 async function start() {
   [map, config] = await Promise.all([
     fetch('data/map.json', { cache: 'no-store' }).then((r) => r.json()),
     fetch('data/cards.json', { cache: 'no-store' }).then((r) => r.json()),
   ]);
+  loadTuning();
   newGame();
 }
 
@@ -87,6 +105,7 @@ function resetPicks() {
 // The legend's net table, built from the config so it always matches the rules: each action's total marker move, in
 // the attacker's favour (+) or against it (-).
 function drawNetTable() {
+  syncTuning();
   const { manPush: man, routPush: rout } = state.surrender;
   const sign = (n) => (n > 0 ? `+${n}` : n < 0 ? `\u2212${-n}` : '0');
   const assault = rout - ASSAULT_COST * man;
@@ -607,6 +626,18 @@ modesEl.addEventListener('click', (event) => {
 $('show-zoc').addEventListener('change', draw);
 $('show-front').addEventListener('change', draw);
 $('show-supply').addEventListener('change', draw);
+$('tuning').addEventListener('change', (event) => {
+  const input = event.target.closest('[data-tune]');
+  if (!input) return;
+  const name = input.dataset.tune;
+  const value = Math.max(0, Math.min(99, Math.round(Number(input.value))));
+  if (!Number.isFinite(value)) return;
+  config.surrender[name] = value;
+  localStorage.setItem(TUNING_KEY, JSON.stringify(Object.fromEntries(TUNABLE.map((n) => [n, config.surrender[n]]))));
+  state = { ...state, surrender: { ...state.surrender, [name]: value } };
+  drawNetTable();
+  draw();
+});
 improviseEl.addEventListener('click', (event) => {
   const button = event.target.closest('[data-improvise-suit]');
   if (button && !button.disabled) {

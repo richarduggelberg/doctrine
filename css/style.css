@@ -167,6 +167,9 @@ aside h2:first-child { margin-top: 0; }
 .trench-chip.ruin { fill: #8a1c10; }
 #order { background: #12303f; border: 1px solid #7fd1ff; border-radius: 4px; padding: .6rem; margin: .4rem 0; font-size: .9rem; }
 #order[hidden] { display: none; }
+#tuning { display: grid; gap: .4rem; font-size: .85rem; }
+#tuning label { display: flex; justify-content: space-between; gap: .5rem; align-items: center; }
+#tuning input { width: 4rem; }
 #order p { margin: 0 0 .5rem; }
 #hand { display: flex; flex-wrap: wrap; gap: .5rem; padding: .5rem; }
 .card-wrap { display: flex; flex-direction: column; gap: .25rem; width: 9.5rem; }
