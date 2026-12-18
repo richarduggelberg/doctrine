@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  applyPool, applyToStack, attack, cardIssue, chooseMode, countryAt, createGame, discardCard, eligibleStacks, endOrder,
+  applyPool, applyToStack, attack, beginMobilization, cardIssue, chooseMode, countryAt, createGame, discardCard, eligibleStacks, endOrder,
   endTurn, featuresAt, fortification, frontOwners, improvise, improviseIssue, inBounds, inEnemyZoc, isCutOff, legalAttacks, legalMerges, legalMoves, legalPrepared, legalSplits,
   mergeStacks, moveStack, cardValue, setIssue, playCard, resolveRetreat, retreatOptions, shell, shellCost,
   orderRecruit, orderRecruitSites, shellTargets, splitStack, placeRecruit, recruitSites, recruitsFor,
@@ -104,12 +104,10 @@ test('neighbor relation is symmetric and distance matches adjacency', () => {
   }
 });
 
-test('setup: 1914 armies, full hands, and a seeded 52-card deck per player without jokers', () => {
+test('setup: an empty map, full hands, and a seeded 52-card deck per player without jokers', () => {
   const state = createGame(map, config, 42);
-  const count = (owner) => state.stacks.filter((s) => s.owner === owner).length;
-  assert.ok(count('A') >= 4 && count('B') >= 4);
-  assert.equal(new Set(state.stacks.map((s) => `${s.col},${s.row}`)).size, state.stacks.length);
-  for (const s of state.stacks) assert.ok(inBounds(state, s.col, s.row));
+  assert.deepEqual(state.stacks, [], 'the armies are placed in the mobilization phase');
+  assert.ok(beginMobilization(state).mobilization, 'and every game starts with it');
   for (const p of ['A', 'B']) {
     assert.equal(state.hands[p].length, config.startHand);
     const cards = [...state.decks[p], ...state.hands[p]];
@@ -124,18 +122,8 @@ test('setup: 1914 armies, full hands, and a seeded 52-card deck per player witho
   assert.notDeepEqual(createGame(map, config, 43).hands, state.hands);
 });
 
-test('armies start in their own territory on the front line, out of contact', () => {
+test('each capital stands in its own territory', () => {
   const state = createGame(map, config, 1);
-  for (const s of state.stacks) {
-    assert.equal(territoryOf(state, s.col, s.row), s.owner);
-    assert.ok(inBounds(state, s.col, s.row), `${s.id} is on land`);
-    assert.ok(s.men >= 3 && s.men <= 5);
-  }
-  const gap = Math.min(
-    ...state.stacks.filter((s) => s.owner === 'A').flatMap((a) =>
-      state.stacks.filter((s) => s.owner === 'B').map((b) => distance(a, b))),
-  );
-  assert.ok(gap >= 2, 'no stacks adjacent at the start');
   assert.equal(territoryOf(state, state.capitals.A.col, state.capitals.A.row), 'A');
   assert.equal(territoryOf(state, state.capitals.B.col, state.capitals.B.row), 'B');
 });
@@ -973,21 +961,6 @@ test('the five countries: France and Germany belong to the players, the rest is 
     const place = state.scenery.places.find((p) => p.name === name);
     assert.equal(countryAt(state, place.col, place.row), code, name);
   }
-});
-
-test('armies start as in August 1914: French and German field armies at home, none in neutral countries', () => {
-  const state = createGame(map, config);
-  for (const s of state.stacks) {
-    assert.equal(countryAt(state, s.col, s.row), s.owner === 'A' ? 'G' : 'F');
-    assert.ok(s.army, `${s.id} is a named army`);
-  }
-  const armies = (owner) => [...new Set(state.stacks.filter((s) => s.owner === owner).map((s) => s.army))];
-  assert.equal(armies('B').length, 5, 'French 1st-5th Armies');
-  assert.equal(armies('A').length, 7, 'German 1st-7th Armies');
-  const soldiers = (owner) =>
-    state.stacks.filter((s) => s.owner === owner).reduce((n, s) => n + s.men, 0) * state.menPerChip;
-  assert.ok(soldiers('B') > 900_000 && soldiers('B') < 1_300_000, 'about a million Frenchmen');
-  assert.ok(soldiers('A') > 1_200_000 && soldiers('A') < 1_700_000, 'about 1.4 million Germans');
 });
 
 test('country borders follow hex edges and rivers run through hex middles', () => {

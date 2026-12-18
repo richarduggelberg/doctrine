@@ -136,8 +136,7 @@ function drawNetTable() {
 }
 
 function newGame() {
-  state = createGame(map, structuredClone(config), Math.floor(Math.random() * 2 ** 31));
-  if ($('place-armies').checked) state = beginMobilization(state);
+  state = beginMobilization(createGame(map, structuredClone(config), Math.floor(Math.random() * 2 ** 31)));
   placeMode = 'men';
   resetPicks();
   drawNetTable();
@@ -272,7 +271,7 @@ function drawInfo() {
     const stack = selectedId && getStack(state, selectedId);
     infoPanel.textContent = stack
       ? `${stack.id}: ${menText(stack.men)} + ${stack.gear} gear at (${stack.col},${stack.row}).`
-      : 'Mobilization: the highlighted hexes are where the current player may act. The armies start with no stacks at all.';
+      : 'Mobilization: the highlighted hexes are where the current player may act.';
     return;
   }
   const stack = selectedId && getStack(state, selectedId);
@@ -283,7 +282,7 @@ function drawInfo() {
     return;
   }
   const lines = [
-    `${stack.id}${stack.army ? ` (${stack.army})` : ''}: ${stack.men} men chips${state.menPerChip ? ` (~${(stack.men * state.menPerChip).toLocaleString('en-US')} soldiers)` : ''} + ${stack.gear} gear on ${describeTerrain(stack.col, stack.row)} ` +
+    `${stack.id}: ${stack.men} men chips${state.menPerChip ? ` (~${(stack.men * state.menPerChip).toLocaleString('en-US')} soldiers)` : ''} + ${stack.gear} gear on ${describeTerrain(stack.col, stack.row)} ` +
       `(${stack.col},${stack.row}). Defends at ${strength(state, stack, true)}.` +
       `${stack.fought ? ' Acted this turn (fought, merged or split): it cannot walk or fight again.' : stack.halted ? ' Halted in an enemy zone.' : stack.stalled ? ' Stopped on rough or fortified ground.' : stack.moved ? ` Walked ${stack.moved} hex(es) this turn: it cannot fight.` : ''}` +
       `${stack.motor ? ` Motorized: ${stack.motor === 2 ? 'two walks' : 'on its second walk'} this turn.` : ''}` +

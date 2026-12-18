@@ -111,9 +111,7 @@
     "19,25": "hills+river", "22,25": "bigriver+city"
   },
   "defense": {
-    "18,6": 1, "21,6": 2, "18,7": 1, "19,9": 1, "20,9": 1, "19,11": 1, "20,12": 1, "11,13": 1,
-    "11,14": 1, "20,14": 1, "13,15": 1, "20,15": 1, "14,16": 1, "15,17": 1, "18,17": 1, "19,17": 1,
-    "20,19": 1, "4,20": 2, "18,20": 1, "21,20": 1, "17,21": 1, "23,22": 1, "18,23": 1, "19,24": 1
+    "21,6": 2, "4,20": 2
   },
   "capitals": {"A":{"col":21,"row":6},"B":{"col":4,"row":20}},
   "places": [
@@ -214,27 +212,6 @@
     {"name":"Lahn","big":false,"hexes":[[24,10],[23,10]]}
   ],
   "stacks": [
-    {"owner":"B","col":19,"row":24,"men":4,"army":"French 1st Army"},
-    {"owner":"B","col":18,"row":23,"men":4,"army":"French 1st Army"},
-    {"owner":"B","col":18,"row":20,"men":4,"army":"French 2nd Army"},
-    {"owner":"B","col":17,"row":21,"men":3,"army":"French 2nd Army"},
-    {"owner":"B","col":15,"row":17,"men":5,"army":"French 3rd Army"},
-    {"owner":"B","col":13,"row":15,"men":3,"army":"French 4th Army"},
-    {"owner":"B","col":14,"row":16,"men":3,"army":"French 4th Army"},
-    {"owner":"B","col":11,"row":13,"men":4,"army":"French 5th Army"},
-    {"owner":"B","col":11,"row":14,"men":4,"army":"French 5th Army"},
-    {"owner":"A","col":18,"row":7,"men":5,"army":"German 1st Army"},
-    {"owner":"A","col":18,"row":6,"men":5,"army":"German 1st Army"},
-    {"owner":"A","col":19,"row":9,"men":4,"army":"German 2nd Army"},
-    {"owner":"A","col":20,"row":9,"men":4,"army":"German 2nd Army"},
-    {"owner":"A","col":20,"row":12,"men":3,"army":"German 3rd Army"},
-    {"owner":"A","col":19,"row":11,"men":3,"army":"German 3rd Army"},
-    {"owner":"A","col":20,"row":14,"men":3,"army":"German 4th Army"},
-    {"owner":"A","col":20,"row":15,"men":3,"army":"German 4th Army"},
-    {"owner":"A","col":18,"row":17,"men":4,"army":"German 5th Army"},
-    {"owner":"A","col":19,"row":17,"men":3,"army":"German 5th Army"},
-    {"owner":"A","col":21,"row":20,"men":4,"army":"German 6th Army"},
-    {"owner":"A","col":20,"row":19,"men":3,"army":"German 6th Army"},
-    {"owner":"A","col":23,"row":22,"men":4,"army":"German 7th Army"}
+
   ]
 }

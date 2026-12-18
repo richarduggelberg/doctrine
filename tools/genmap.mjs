@@ -230,6 +230,9 @@ for (const { col, row } of allHexes) {
   if (!code) throw new Error(`hex ${key(col, row)} (${p.lon.toFixed(2)}, ${p.lat.toFixed(2)}) is in no country`);
   country[key(col, row)] = code;
 }
+// The hexes west of Thionville and Metz are German, so that no town stands on the border (mobilization keeps the
+// armies off hexes that touch it).
+for (const [col, row] of [[17, 16], [17, 18]]) country[key(col, row)] = 'G';
 
 // Terrain modifiers per hex, kept in this order: ground, river, city.
 const ground = {};
@@ -347,58 +350,14 @@ const capitals = Object.fromEntries(
   }),
 );
 
-// ---------------------------------------------------------------- armies, August 1914
+// ---------------------------------------------------------------- scale and starting trenches
 // One men chip stands for MEN_PER_CHIP soldiers (about one army corps: a French corps was ~40,000 men, a
-// German one ~44,000, a division ~16-17,000). Each army is placed by its 1914 deployment area (lon, lat)
-// and split into stacks of at most 5 chips on the nearest free hexes of its own country. Educated
-// guesses at the strengths of the armies on the Franco-German front, in chips:
-//   France  1st Dubail 8, 2nd Castelnau 7, 3rd Ruffey 5, 4th Langle de Cary 6, 5th Lanrezac 8  (~1.0 million)
-//   Germany 1st Kluck 10, 2nd Buelow 8, 3rd Hausen 6, 4th Albrecht 6, 5th Crown Prince 7, 6th Rupprecht 7,
-//           7th Heeringen 4  (~1.4 million)
-// The BEF, the Belgians and the Army of Alsace at Belfort are off the board or neutral, so left out.
+// German one ~44,000). The map starts empty: the armies are placed by the players in the mobilization phase.
 const MEN_PER_CHIP = 30000;
-const MAX_STACK = 5;
-const ARMIES = [
-  { owner: 'B', army: 'French 1st Army', chips: 8, at: [6.45, 48.25] }, // Epinal, the Vosges
-  { owner: 'B', army: 'French 2nd Army', chips: 7, at: [6.2, 48.8] }, // Nancy
-  { owner: 'B', army: 'French 3rd Army', chips: 5, at: [5.45, 49.2] }, // Verdun
-  { owner: 'B', army: 'French 4th Army', chips: 6, at: [4.95, 49.55] }, // Sedan, Stenay
-  { owner: 'B', army: 'French 5th Army', chips: 8, at: [4.3, 49.85] }, // Hirson, Mezieres
-  { owner: 'A', army: 'German 1st Army', chips: 10, at: [6.3, 50.9] }, // Aachen
-  { owner: 'A', army: 'German 2nd Army', chips: 8, at: [6.75, 50.5] }, // Monschau, northern Eifel
-  { owner: 'A', army: 'German 3rd Army', chips: 6, at: [6.75, 50.1] }, // Eifel
-  { owner: 'A', army: 'German 4th Army', chips: 6, at: [6.8, 49.7] }, // Trier
-  { owner: 'A', army: 'German 5th Army', chips: 7, at: [6.5, 49.3] }, // Thionville, Metz
-  { owner: 'A', army: 'German 6th Army', chips: 7, at: [7.0, 48.85] }, // Lorraine, Saarburg
-  { owner: 'A', army: 'German 7th Army', chips: 4, at: [7.7, 48.5] }, // Strasbourg, Alsace
-];
-const HOME = { A: 'G', B: 'F' };
 const stacks = [];
-const taken = new Set();
-for (const { owner, army, chips, at } of ARMIES) {
-  const count = Math.ceil(chips / MAX_STACK);
-  const free = allHexes
-    .filter((h) => country[key(h.col, h.row)] === HOME[owner] && !taken.has(key(h.col, h.row)))
-    .map((h) => {
-      const p = lonLat(h.col, h.row);
-      return { ...h, d: Math.hypot((p.lon - at[0]) * KM_PER_LON, (p.lat - at[1]) * KM_PER_LAT) };
-    })
-    .sort((p, q) => p.d - q.d);
-  for (let i = 0; i < count; i++) {
-    const men = Math.floor(chips / count) + (i < chips % count ? 1 : 0);
-    stacks.push({ owner, col: free[i].col, row: free[i].row, men, army });
-    taken.add(key(free[i].col, free[i].row));
-  }
-}
-for (const a of stacks.filter((s) => s.owner === 'A')) {
-  for (const b of stacks.filter((s) => s.owner === 'B')) {
-    if (distance(a, b) < 2) throw new Error(`${a.army} at ${a.col},${a.row} touches ${b.army} at ${b.col},${b.row}`);
-  }
-}
 
-// Trench chips where the armies stand; the capitals are dug in deeper.
+// Only the capitals start dug in.
 const defense = {};
-for (const s of stacks) defense[key(s.col, s.row)] = 1;
 for (const hex of Object.values(capitals)) defense[key(hex.col, hex.row)] = 2;
 
 // ---------------------------------------------------------------- output

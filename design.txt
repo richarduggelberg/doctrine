@@ -1306,11 +1306,9 @@ M23. Rout 5, ruin 2/3 chosen
 
 M24. MOBILIZATION: PLACING THE ARMIES (BUILT, not playtested)
     Built in engine.js (beginMobilization and the functions after endTurn),
-    main.js (the #mobilize panel; header checkbox "Place armies first", on by
-    default) and render.js (fort chips). With the checkbox off the preset 1914
-    armies of map.json are used, as before (tools/simulate.mjs too; the bots
-    have no placement logic).
-    Replaces the preset 1914 armies of map.json (A 48 / B 34 men) with a
+    main.js (the #mobilize panel) and render.js (fort chips). Since M26 it is
+    the only way a game starts.
+    Replaced the preset 1914 armies of map.json (A 48 / B 34 men) with a
     placement phase before the war. Doctrine levels (0-3, M5) give each
     doctrine one placement feature. Decisions confirmed by the designer unless
     marked [CALL]; every number is a playtest guess.
@@ -1377,7 +1375,7 @@ M25. DOCTRINE LIMITS FOR THE WHOLE GAME (BUILT)
     Decisions confirmed by the designer; numbers are playtest guesses.
   1. MEN PER STACK: 4 + Offensive level (stackCap in engine.js), also after
      mobilization. A merge that would pass the cap is refused. Stacks already
-     above it (the 1914 preset has a 5) stay, but cannot take more men.
+     above it stay, but cannot take more men.
   2. GEAR PER STACK: Logistics level + 1 (gearCap), and still never above the
      stack's men. It binds rally, the gear won by an assault, the Offensive
      gear of mobilization and merging (a merge whose gear passes the cap is
@@ -1388,3 +1386,16 @@ M25. DOCTRINE LIMITS FOR THE WHOLE GAME (BUILT)
      home settlement, like the free recruit and the mobilization recruits
      (not enemy-held, not ruined, not cut off). It no longer adds a man to a
      stack. It is not an action; the new stack has used its walk.
+
+M26. THE 1914 PRESET IS GONE (BUILT)
+  1. data/map.json has no stacks (tools/genmap.mjs no longer places armies)
+     and defends only the two capitals (2 chips each). Every game starts with
+     beginMobilization; the "Place armies first" checkbox is removed. The
+     older sections (M1-M23) describe the preset armies and their sims; they
+     are history.
+  2. tools/simulate.mjs mobilizes first with a simple bot (men, recruits and
+     forts on the legal hexes nearest the enemy capital, at the height cap;
+     gear on the biggest stacks). First sample, 60 games: Germany (A) won 60,
+     ending around turn 10: the Offensive 3 / Logistics 2 doctrine with a
+     7-man cap beats the French 4-man cap under these bots. The margin and
+     rout dials need retuning before the new start is balanced.

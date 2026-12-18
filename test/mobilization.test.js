@@ -259,8 +259,8 @@ test('men go only on or next to a settlement; a late move may use any hex of the
   assert.ok(!placementZone(w, mover).has(key(front[0].col, front[0].row)));
 });
 
-test('the 1914 start is still what createGame gives', () => {
+test('the map has no preset armies: a new game is a mobilization with 30 chips to place per side', () => {
   const s = createGame(map, config, 1);
-  assert.equal(s.mobilization ?? null, null);
-  assert.ok(s.stacks.length > 0);
+  assert.equal(s.stacks.length, 0);
+  assert.equal(beginMobilization(s).mobilization.phase, 'place');
 });

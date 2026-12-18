@@ -200,13 +200,12 @@ function draw(state, owner, count = state.handSize) {
 
 export function createGame(map, config, seed = 1) {
   const counters = { A: 0, B: 0 };
-  const stacks = map.stacks.map((s) => ({
+  const stacks = (map.stacks ?? []).map((s) => ({
     id: `${s.owner}${++counters[s.owner]}`,
     owner: s.owner,
     col: s.col,
     row: s.row,
     men: s.men,
-    army: s.army ?? null, // historical name, display only
     gear: 0,
     moved: 0,
     motor: 0,
