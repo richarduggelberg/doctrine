@@ -1399,3 +1399,14 @@ M26. THE 1914 PRESET IS GONE (BUILT)
      ending around turn 10: the Offensive 3 / Logistics 2 doctrine with a
      7-man cap beats the French 4-man cap under these bots. The margin and
      rout dials need retuning before the new start is balanced.
+
+M27. ROUT 2, RUIN 1/2, NO RETREAT INTO ANY ZONE (BUILT)
+  1. surrender.routPush 5 -> 2; cityRuin 2 -> 1 (small city); bigRuin 3 -> 2.
+     (The UI tuning key is now doctrine.surrender.v2 so old saved values do
+     not override these.)
+  2. A routed stack may not retreat into any enemy zone, the assailant's
+     included (measured from where it stands before it advances). Before, the
+     assailant's own zone was ignored. Fewer exits: more stacks are pocketed
+     and destroyed (all their men lost).
+  3. Sim, 20 games (placement bots): A 12, B 0, turn limit 8, avg 54 turns
+     (was 10 turns with rout 5): the wars last far longer, A still ahead.

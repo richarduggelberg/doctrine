@@ -16,9 +16,9 @@
   "surrender": {
     "margin": 20,
     "manPush": 1,
-    "routPush": 5,
-    "cityRuin": 2,
-    "bigRuin": 3
+    "routPush": 2,
+    "cityRuin": 1,
+    "bigRuin": 2
   },
   "maxLevel": 3,
   "recruits": 1,

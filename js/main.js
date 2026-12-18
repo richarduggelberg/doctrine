@@ -71,7 +71,7 @@ let placeMode = 'men';
 const mobilizeEl = $('mobilize');
 
 const TUNABLE = ['routPush', 'cityRuin', 'bigRuin'];
-const TUNING_KEY = 'doctrine.surrender';
+const TUNING_KEY = 'doctrine.surrender.v2';
 
 // Rout and ruin points can be adjusted in the UI; the choice is kept in localStorage and applies to the config.
 function loadTuning() {

@@ -924,7 +924,7 @@ export function attack(state, attackerId, defenderId, prepared = false) {
     next.log.push(`${defender.owner} is shaken by the rout: the marker moves ${next.surrender.routPush} against it`);
   }
   if (info.wins && defender.men > 0) {
-    if (retreatSites(next, defender, attackerId).length) {
+    if (retreatSites(next, defender).length) {
       next.pending = battle;
       return next;
     }
@@ -936,17 +936,17 @@ export function attack(state, attackerId, defenderId, prepared = false) {
   return next;
 }
 
-// A beaten stack can retreat to any adjacent hex that holds no stack and lies outside the enemy zones (the
-// assailant's own zone is ignored: it advances into the hex the loser leaves, so it would block every exit).
+// A beaten stack can retreat to any adjacent hex that holds no stack and lies outside every enemy zone, the
+// assailant's included (measured from where it stands before it advances).
 // It costs 1 gear, or 1 man if the stack has no gear but more than one man; a lone man retreats for free.
-function retreatSites(state, loser, attackerId) {
-  return emptyNeighbors(state, loser).filter((n) => !inEnemyZoc(state, loser.owner, n.col, n.row, attackerId));
+function retreatSites(state, loser) {
+  return emptyNeighbors(state, loser).filter((n) => !inEnemyZoc(state, loser.owner, n.col, n.row));
 }
 
 export function retreatOptions(state) {
   const pending = state.pending;
   if (!pending) return [];
-  return retreatSites(state, getStack(state, pending.loserId), pending.attackerId);
+  return retreatSites(state, getStack(state, pending.loserId));
 }
 
 function finishBattle(next, battle) {

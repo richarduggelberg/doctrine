@@ -345,7 +345,7 @@ test('an assault costs the attacker men and drives the defender out; the attacke
   assert.equal(state.stacks[1].men, 3, 'the defender loses nothing but the ground');
   const options = retreatOptions(state);
   assert.ok(options.length > 0);
-  for (const o of options) assert.ok(!inEnemyZoc(state, 'B', o.col, o.row, 'A1'), 'a retreat must leave every other enemy zone');
+  for (const o of options) assert.ok(!inEnemyZoc(state, 'B', o.col, o.row), 'a retreat must leave every enemy zone');
   state = resolveRetreat(state, options[0].col, options[0].row);
   assert.equal(state.stacks.find((s) => s.id === 'B1').men, 2); // no gear: the retreat costs a man
   assert.deepEqual([state.stacks[0].col, state.stacks[0].row], [2, 2]);
@@ -419,11 +419,13 @@ test('a grind strips trench chips first, then takes men, down to 1 man', () => {
   assert.equal(legalAttacks(play(lone, 'S', 6), 'A1').length, 1, 'a lone man can still lose its chip');
 });
 
-test('a retreat ignores the zone of the assailant, but not of other enemy stacks, nor friendly or enemy stacks', () => {
+test('a retreat may not enter any enemy zone, the assailant\'s included, nor a hex holding a stack', () => {
   const state = bare(duelWithReserve(9, 3));
   const exits = (s) => retreatOptions(attack(s, 'A1', 'B1')).map((h) => `${h.col},${h.row}`);
   const open = exits(state);
-  assert.ok(open.length >= 3, 'with only the assailant around, every free neighbour is open');
+  const a1 = state.stacks.find((s) => s.id === 'A1');
+  assert.ok(open.length >= 1, 'a hex away from the assailant stays open');
+  for (const h of open) assert.ok(distance(a1, { col: Number(h.split(',')[0]), row: Number(h.split(',')[1]) }) > 1, `${h} is outside the assailant's zone`);
   const blocker = structuredClone(state);
   blocker.stacks.push({ id: 'B8', owner: 'B', col: 3, row: 2, men: 1, gear: 0 });
   assert.ok(!exits(blocker).includes('3,2'), 'a stack on the hex blocks it');
@@ -843,7 +845,7 @@ test('a shell costs 2 points and lands one hit: a trench chip first, then a man,
   // A shell from one stack softens the target for an assault by another.
   const softened = attack(shell(pairOf(5, 3, 2), 'A1', 'B1'), 'A2', 'B1');
   assert.equal(softened.stacks.find((s) => s.id === 'A2').fought, true);
-  assert.ok(softened.pending || men(softened, 'B1') < 3, 'the assault won: B1 retreats or, pocketed, stands and bleeds');
+  assert.ok(softened.pending || !softened.stacks.some((s) => s.id === 'B1'), 'the assault won: B1 retreats or, pocketed, is destroyed');
 });
 
 test('merging and splitting use the stack action, so a stack that walked can do neither', () => {
