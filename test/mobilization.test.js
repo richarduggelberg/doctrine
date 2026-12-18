@@ -154,6 +154,19 @@ test('forts: 1 permanent chip per fort, one fort per Defensive level each turn, 
   assert.equal(endTurn(war).defense[key(first.col, first.row)], 1);
 });
 
+test('a hex holds at most Defensive level + 1 fort chips', () => {
+  const s0 = begin(); // B: Defensive 3, so 4 chips per hex
+  const [h] = fortSites(s0).reverse();
+  const k = key(h.col, h.row);
+  const stocked = structuredClone(s0);
+  stocked.defense[k] = 3;
+  stocked.forts[k] = 3;
+  const full = placeFort(stocked, h.col, h.row);
+  assert.equal(full.forts[k], 4);
+  assert.ok(!fortSites(full).some((x) => x.col === h.col && x.row === h.row), 'the hex is at the limit');
+  assert.throws(() => placeFort(full, h.col, h.row), /Cannot place a fort/);
+});
+
 test('Willingness recruits: 1-man stacks on empty home towns, one per level each round', () => {
   const s0 = begin();
   const sites = musterSites(s0);

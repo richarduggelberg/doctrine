@@ -1337,7 +1337,8 @@ M24. MOBILIZATION: PLACING THE ARMIES (BUILT, not playtested)
      (1 chip per level): a fort chip is permanent defence, placed on or next
      to a settlement, also on an empty hex (the empty-hex trim, EMPTY_HEX_TRENCHES in engine.js, must skip them).
      [CALL] A grind or shell strips a fort chip like a trench when a defender
-     stands on it; an empty fort is untouched. Forts sit outside the per-hex
+     stands on it; an empty fort is untouched. A hex holds at most Defensive
+     level + 1 fort chips. Forts sit outside the per-hex
      trench limit and add to terrain and trenches.
   6. WILLINGNESS - RECRUITS. Each round, Willingness-level extra 1-man stacks,
      on top of the base 30, each on an empty settlement of the zone (home

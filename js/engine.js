@@ -1373,10 +1373,12 @@ export function fortSites(state) {
   const m = state.mobilization;
   if (!m || m.phase !== 'place' || m.left.forts <= 0) return [];
   const near = nearOwnTown(state, m.actor);
-  return [...placementZone(state, m.actor)].map(toHex).filter(near);
+  const cap = trenchCap(state, m.actor);
+  return [...placementZone(state, m.actor)].map(toHex).filter((h) => near(h) && (state.forts[key(h.col, h.row)] ?? 0) < cap);
 }
 
-// A fort is `fortChips` (1) permanent defence chip: it survives on an empty hex and sits outside the trench limit.
+// A fort is `fortChips` (1) permanent defence chip: it survives on an empty hex and sits outside the trench limit. A
+// hex holds at most Defensive level + 1 fort chips.
 export function placeFort(state, col, row) {
   const m = requirePhase(state, 'place');
   if (m.left.forts <= 0) throw new Error('No forts left this round');
