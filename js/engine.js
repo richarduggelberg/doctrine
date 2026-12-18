@@ -30,6 +30,20 @@ export function doctrineLevel(state, owner, suit) {
   return Math.min(state.maxLevel, state.doctrine[owner].cards[suit] ?? 0);
 }
 
+// Limits that hold for the whole game, all set by doctrine: men in a stack (base + Offensive level), gear in a stack
+// (Logistics level + 1, and never more than its men) and trench chips on a hex (Defensive level + 1).
+export function stackCap(state, owner) {
+  return state.mobilizationRules.baseStack + doctrineLevel(state, owner, 'aggressive');
+}
+export function gearCap(state, owner) {
+  return doctrineLevel(state, owner, 'reorganizational') + 1;
+}
+export function trenchCap(state, owner) {
+  return doctrineLevel(state, owner, 'defensive') + 1;
+}
+// Whether a stack can take one more gear chip.
+const canTakeGear = (state, stack) => stack.gear < Math.min(stack.men, gearCap(state, stack.owner));
+
 // Ordinary playing cards: rank 2-10, J 11, Q 12, K 13, Ace 14 (high). Each suit has a fixed function.
 export const rankLabel = (rank) => ({ 11: 'J', 12: 'Q', 13: 'K', 14: 'A' })[rank] ?? String(rank);
 
@@ -57,6 +71,8 @@ export function orderInfo(state, owner, cards) {
   for (const [field, spec] of Object.entries(def)) {
     if (typeof spec === 'number' || Array.isArray(spec)) values[field] = at(spec, level);
   }
+  if (def.kind === 'defend') values.limit = trenchCap(state, owner);
+  if (def.kind === 'logistics') values.limit = gearCap(state, owner);
   values.points = cards.reduce((sum, c) => sum + cardValue(state, owner, c.suit, c.rank), cards.length - 1);
   return { def, values, menu: def.menu ?? null };
 }
@@ -647,12 +663,14 @@ function poolOptions(state, mode, stack) {
   if (isCutOff(state, stack)) return [];
   const { values } = state.active;
   switch (mode) {
-    case 'trench': return (state.defense[key(stack.col, stack.row)] ?? 0) - (state.forts[key(stack.col, stack.row)] ?? 0) < values.limit ? [stack] : [];
+    case 'trench': return (state.defense[key(stack.col, stack.row)] ?? 0)     - (state.forts[key(stack.col, stack.row)] ?? 0) < trenchCap(state, stack.owner) ? [stack] : [];
     case 'motor': return canAct(stack) ? [stack] : [];
-    case 'rally': return stack.gear < Math.min(values.limit, stack.men) ? [stack] : [];
-    case 'merge': return canAct(stack) ? adjacentStacks(state, stack, true) : [];
+        case 'rally': return canTakeGear(state, stack) ? [stack] : [];
+        case 'merge': return canAct(stack)
+          ? adjacentStacks(state, stack, true).filter((t) => stack.men + t.men <= stackCap(state, stack.owner)
+            && stack.gear + t.gear <= gearCap(state, stack.owner))
+          : [];
     case 'split': return stack.men >= 2 && canAct(stack) ? freeNeighbors(state, stack) : [];
-    case 'recruit': return territoryOf(state, stack.col, stack.row) === stack.owner ? [stack] : [];
     default: return [];
   }
 }
@@ -675,7 +693,7 @@ export function eligibleStacks(state) {
 
 export function isDirectOrder(state) {
   const a = state.active;
-  return Boolean(a) && POOLS.has(a.kind) && Boolean(a.mode) && !['merge', 'split'].includes(a.mode);
+  return Boolean(a) && POOLS.has(a.kind) && Boolean(a.mode) && !['merge', 'split', 'recruit'].includes(a.mode);
 }
 
 // Menu entries of the active pool card, with their costs.
@@ -946,7 +964,7 @@ function finishBattle(next, battle) {
   ) {
     attacker.col = battle.defenderCol;
     attacker.row = battle.defenderRow;
-    attacker.gear = Math.min(attacker.gear + 1, attacker.men);
+    if (canTakeGear(next, attacker)) attacker.gear += 1;
     next.log.push(`${attacker.id} advances to (${attacker.col},${attacker.row}) and gains experience`);
   }
   updateTowns(next);
@@ -1046,27 +1064,54 @@ export function recruitsFor(state) {
   return state.recruitsPerTurn;
 }
 
-// Where the current player may muster a recruit: an empty town on its own soil that the enemy has not taken or
-// ruined, and where a new stack would not be cut off from home.
-export function recruitSites(state) {
+// Empty home towns where the current player may put a new recruit: on its own soil, not taken by the enemy or ruined,
+// and where a new stack would not be cut off from home.
+function muster(state) {
   const owner = state.current;
-  if (state.over || state.pending || state.mobilization || !(state.recruits[owner] > 0)) return [];
-  return state.towns.filter((t) => t.home === owner &&   t.holder === owner && !isRuined(state, t.col, t.row)
+  return state.towns.filter((t) => t.home === owner && t.holder === owner && !isRuined(state, t.col, t.row)
     && !stackAt(state, t.col, t.row) && !isCutOff(state, { owner, col: t.col, row: t.row })).map((t) => ({ col: t.col, row: t.row, name: t.name }));
 }
 
-// A recruit arrives as a new 1-man stack on an empty home town. Recruits not placed by the end of the turn are lost.
+// Where the current player may muster one of its free recruits.
+export function recruitSites(state) {
+  if (state.over || state.pending || state.mobilization || !(state.recruits[state.current] > 0)) return [];
+  return muster(state);
+}
+
+// A recruit arrives as a new 1-man stack on an empty home town.
+function addRecruit(next, col, row) {
+  const owner = next.current;
+  const id = `${owner}${++next.idCounters[owner]}`;
+  next.stacks.push({
+    id, owner, col, row, men: 1, gear: 0, moved: next.move, motor: 0, halted: false, stalled: false, fought: false, cut: 0,
+  });
+  return { id, town: next.towns.find((t) => t.col === col && t.row === row) };
+}
+
+// Free recruits not placed by the end of the turn are lost.
 export function placeRecruit(state, col, row) {
   if (!recruitSites(state).some((h) => h.col === col && h.row === row)) throw new Error(`Cannot muster a recruit at ${col},${row}`);
   const next = structuredClone(state);
   const owner = next.current;
-  const id = `${owner}${++next.idCounters[owner]}`;
   next.recruits[owner] -= 1;
-  next.stacks.push({
-    id, owner, col, row, men: 1, gear: 0, moved: next.move, motor: 0, halted: false, stalled: false, fought: false, cut: 0,
-  });
-  const town = next.towns.find((t) => t.col === col && t.row === row);
+  const { id, town } = addRecruit(next, col, row);
   next.log.push(`${id} (1 recruit) musters at ${town.name} (${next.recruits[owner]} left)`);
+  return next;
+}
+
+// The Home Front recruit order puts its new stack in the same places.
+export function orderRecruitSites(state) {
+  const a = state.active;
+  if (!a || a.kind !== 'homefront' || a.mode !== 'recruit' || !poolReady(a) || state.pending || state.over) return [];
+  return muster(state);
+}
+
+export function orderRecruit(state, col, row) {
+  if (!orderRecruitSites(state).some((h) => h.col === col && h.row === row)) throw new Error(`Cannot recruit at ${col},${row}`);
+  const next = structuredClone(state);
+  const { id, town } = addRecruit(next, col, row);
+  next.log.push(`${id} (1 recruit) is raised at ${town.name}`);
+  spend(next, next.active.menu.recruit);
   return next;
 }
 
@@ -1085,7 +1130,7 @@ export function applyPool(state, mode) {
   return next;
 }
 
-// Applies a targeted pool entry (trench, motor, rally, recruit) to the chosen stack.
+// Applies a targeted pool entry (trench, motor, rally) to the chosen stack.
 export function applyToStack(state, id) {
   const stack = getStack(state, id);
   if (!isDirectOrder(state) || !eligibleStacks(state).some((s) => s.id === id) || !stack) {
@@ -1108,10 +1153,6 @@ export function applyToStack(state, id) {
     case 'rally':
       target.gear += 1;
       next.log.push(`${id} rallies: +1 gear`);
-      break;
-    case 'recruit':
-      target.men += 1;
-      next.log.push(`${id} receives a recruit: +1 man`);
       break;
     default:
       throw new Error(`Unknown order ${a.kind}/${a.mode}`);
@@ -1185,7 +1226,7 @@ export function endTurn(state) {
 export function mobilizationLevels(state, owner) {
   const level = (suit) => doctrineLevel(state, owner, suit);
   return {
-    height: state.mobilizationRules.baseStack + level('aggressive'),
+    height: stackCap(state, owner),
     forts: level('defensive'),
     recruits: level('willingness'),
     moves: level('reorganizational'),
@@ -1470,7 +1511,7 @@ export function lateMove(state, id, col, row) {
 export function gearTargets(state) {
   const m = state.mobilization;
   if (!m || m.phase !== 'gear' || m.left.gear <= 0) return [];
-  return state.stacks.filter((s) => s.owner === m.actor && s.gear < s.men);
+  return state.stacks.filter((s) => s.owner === m.actor && canTakeGear(state, s));
 }
 
 export function placeGear(state, id) {

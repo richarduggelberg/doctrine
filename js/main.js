@@ -4,7 +4,7 @@ import {
   isDirectOrder, legalAttacks, legalPrepared, PREPARED_SAVING, ASSAULT_COST,
   legalMerges, legalMoves, legalSplits, mergeStacks, moveStack, needsTarget, orderInfo, setIssue, playCard,
   rankLabel, recruitSites, resolveRetreat, retreatOptions, shell, shellTargets, splitStack, strength, terrainBonus, featuresAt, assaultInfo,
-  placeRecruit, supplyScan, wallOf, deficit, isRuined,
+  placeRecruit, orderRecruit, orderRecruitSites, supplyScan, wallOf, deficit, isRuined,
   beginMobilization, callEnd, donePlacing, finishStep, fortSites, gearTargets, lateMove, lateMoveSites, mobilizationLevels,
   musterRecruit, musterSites, nextRound, placeFort, placeGear, placeMen, placeSites, placementZone,
 } from './engine.js';
@@ -46,13 +46,13 @@ const INSTRUCTIONS = {
   'logistics:merge': 'Select a highlighted stack, then a green-dashed adjacent friendly stack to merge into.',
   'logistics:split': 'Select a highlighted stack, then an empty adjacent hex to send half of it there.',
   logistics: 'Choose what to spend points on.',
-  'homefront:recruit': 'Click a highlighted stack in your home territory to add 1 man.',
+  'homefront:recruit': 'Click a highlighted empty home town to raise a new 1-man stack there.',
   homefront: 'Choose what to spend points on.',
 };
 
 const MODE_LABELS = {
   trench: 'Trench', motor: 'Motorize', rally: 'Rally +1 gear', merge: 'Merge', split: 'Split',
-  relief: 'Relief', recruit: 'Recruit +1 man',
+  relief: 'Relief', recruit: 'Recruit (new stack)',
 };
 
 let map;
@@ -229,7 +229,7 @@ function draw() {
   const picks = mob ? new Set(mobilizeStacks().map((s) => s.id)) : null;
   renderBoard(svg, state, {
     selectedId,
-    targets: mob ? mobilizeTargets() : pending ? retreatOptions(state) : [...t.hexes, ...recruitSites(state)],
+    targets: mob ? mobilizeTargets() : pending ? retreatOptions(state) : [...t.hexes, ...recruitSites(state), ...orderRecruitSites(state)],
     zoc: mob ? new Set() : enemyZone(),
     supply: $('show-supply').checked && !state.over ? supplyScan(state, state.current).routes : [],
     supplyOwner: state.current,
@@ -562,6 +562,12 @@ svg.addEventListener('click', (event) => {
     const id = selectedId;
     if (!state.active && inList(legalMoves(state, id), col, row)) return attempt(() => moveStack(state, id, col, row));
     if (inList(legalSplits(state, id), col, row)) return attempt(() => splitStack(state, id, col, row));
+  }
+  const orderSite = hexEl && inList(orderRecruitSites(state), Number(hexEl.dataset.col), Number(hexEl.dataset.row));
+  if (orderSite) {
+    const col = Number(hexEl.dataset.col);
+    const row = Number(hexEl.dataset.row);
+    return attempt(() => orderRecruit(state, col, row));
   }
   if (hexEl && inList(recruitSites(state), Number(hexEl.dataset.col), Number(hexEl.dataset.row))) {
     const col = Number(hexEl.dataset.col);

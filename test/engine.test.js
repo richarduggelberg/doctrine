@@ -5,7 +5,7 @@ import {
   applyPool, applyToStack, attack, cardIssue, chooseMode, countryAt, createGame, discardCard, eligibleStacks, endOrder,
   endTurn, featuresAt, fortification, frontOwners, improvise, improviseIssue, inBounds, inEnemyZoc, isCutOff, legalAttacks, legalMerges, legalMoves, legalPrepared, legalSplits,
   mergeStacks, moveStack, cardValue, setIssue, playCard, resolveRetreat, retreatOptions, shell, shellCost,
-  shellTargets, splitStack, placeRecruit, recruitSites, recruitsFor,
+  orderRecruit, orderRecruitSites, shellTargets, splitStack, placeRecruit, recruitSites, recruitsFor,
   stackAt, strength, terrainAt, terrainBonus, territoryOf, wallOf, deficit, isRuined, supplyScan, trenchFloor,
 } from '../js/engine.js';
 import { distance, neighbors } from '../js/hex.js';
@@ -171,7 +171,7 @@ test('same-suit cards played as a set add their points, plus 1 per card beyond t
   assert.equal(playSet(state, 'S', 2, 3, 5).active.points, 14, '4 + 4 + 4, +2 for three cards');
   assert.equal(playSet(state, 'S', 11, 4).active.points, 10, 'a face counts for its value: 5 + 4, +1');
   const defence = playSet(endTurn(state), 'C', 2, 3).active;
-  assert.deepEqual([defence.points, defence.values.limit], [9, 3], 'points add up; the trench limit follows doctrine');
+  assert.deepEqual([defence.points, defence.values.limit], [9, 4], 'points add up; the trench limit follows doctrine');
   const mixed = give(give(state, 'S', 2), 'C', 3);
   const hand = mixed.hands.A;
   assert.match(setIssue(mixed, hand.slice(-2)), /same suit/);
@@ -665,13 +665,58 @@ test('Home Front: relief and recruits scale with doctrine', () => {
   const ahead = structuredClone(state);
   ahead.marker = 5; // A is behind, B ahead
   assert.equal(applyPool(play(ahead, 'H', 14), 'relief').marker, 5, 'a nation that is ahead gains nothing from relief');
-  const recruit = applyToStack(chooseMode(play(state, 'H', 14), 'recruit'), 'B1');
-  assert.equal(recruit.stacks.find((s) => s.id === 'B1').men, 4);
-  assert.equal(recruit.active, null, 'recruiting costs 2 as well');
-  const away = setDoctrine(duel(3, 3), 'A', { willingness: 2 });
-  away.stacks[0].col = 3; // A1 on B's side of the border
-  assert.deepEqual(eligibleStacks(chooseMode(play(away, 'H', 14), 'recruit')), [], 'no recruits on enemy ground');
   assert.equal(play(setDoctrine(state, 'B', { willingness: 2 }), 'H', 14).active.points, 5, 'an Ace with level 2 is 5 points');
+});
+
+test('the Home Front recruit order raises a new 1-man stack on an empty home town', () => {
+  const state = setDoctrine(muster(), 'A', { willingness: 1 }); // an Ace is 4 points
+  const armed = chooseMode(play(state, 'H', 14), 'recruit');
+  assert.deepEqual(eligibleStacks(armed), [], 'no stack is targeted');
+  assert.deepEqual(orderRecruitSites(armed).map((h) => h.name), ['Alpha', 'Beta'], 'empty home towns only');
+  assert.throws(() => orderRecruit(armed, 2, 3), /Cannot recruit/, 'occupied');
+  assert.throws(() => orderRecruit(armed, 6, 2), /Cannot recruit/, 'enemy town');
+  const raised = orderRecruit(armed, 1, 1);
+  const fresh = stackAt(raised, 1, 1);
+  assert.deepEqual([fresh.owner, fresh.men, fresh.gear], ['A', 1, 0]);
+  assert.equal(raised.stacks.find((s) => s.id === 'A1').men, 3, 'no man is added to an existing stack');
+  assert.equal(raised.active.points, 2, 'it costs 2 points');
+  assert.equal(raised.recruits.A, 1, 'the free recruit is separate');
+  assert.deepEqual(orderRecruitSites(play(state, 'H', 14)), [], 'only once recruit is chosen');
+});
+
+test('limits hold all game: men per stack, gear per stack, trench chips per hex', () => {
+  // A: aggressive 3 -> 7 men; logistics 2 -> 3 gear; defensive 1 -> 2 trench chips.
+  const base = (a1, a2) => {
+    const s = duel(a1, 3);
+    s.stacks.push({ ...s.stacks[0], id: 'A9', col: 0, row: 2, men: a2, gear: 0 });
+    return s;
+  };
+  const merge = (s) => chooseMode(play(s, 'D', 14), 'merge');
+  assert.deepEqual(legalMerges(merge(base(4, 3)), 'A9').map((s) => s.id), ['A1'], '4 + 3 = 7 fits');
+  assert.deepEqual(legalMerges(merge(base(4, 4)), 'A9'), [], '8 men is over the cap');
+  const geared = base(4, 3);
+  geared.stacks[0].gear = 2;
+  geared.stacks[2].gear = 2;
+  assert.deepEqual(legalMerges(merge(geared), 'A9'), [], '4 gear is over the cap');
+
+  const rally = (gear, level) => {
+    const s = setDoctrine(duel(7, 3), 'A', { reorganizational: level });
+    s.stacks[0].gear = gear;
+    return eligibleStacks(chooseMode(play(s, 'D', 14), 'rally')).length;
+  };
+  assert.equal(rally(0, 0), 1);
+  assert.equal(rally(1, 0), 0, 'level 0 holds 1 gear');
+  assert.equal(rally(3, 2), 0, 'level 2 holds 3 gear');
+  assert.equal(rally(3, 3), 1, 'level 3 holds 4 gear');
+
+  const trench = (chips, level) => {
+    const s = setDoctrine(duel(3, 3), 'A', { defensive: level });
+    s.defense['1,2'] = chips;
+    return eligibleStacks(chooseMode(play(s, 'C', 14), 'trench')).length;
+  };
+  assert.equal(trench(1, 0), 0, 'level 0 holds 1 chip');
+  assert.equal(trench(3, 3), 1, 'level 3 holds 4 chips');
+  assert.equal(trench(4, 3), 0);
 });
 
 test('ending a turn draws drawPerTurn cards up to the hand cap, and switches player', () => {

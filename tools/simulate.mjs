@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import {
   applyPool, applyToStack, assaultInfo, attack, cardIssue, chooseMode, createGame, deficit, discardCard, eligibleStacks,
   endOrder, endTurn, fortification, getStack, improvise,   improviseIssue, legalAttacks, legalMerges, legalMoves,
-  mergeStacks, moveStack, setIssue, placeRecruit, playCard, recruitSites, resolveRetreat, retreatOptions, shell,
+  mergeStacks, moveStack, setIssue, placeRecruit, orderRecruit, orderRecruitSites, playCard, recruitSites, resolveRetreat, retreatOptions, shell,
   shellTargets, HIT_FLOOR, legalPrepared,
 } from '../js/engine.js';
 import { distance, key } from '../js/hex.js';
@@ -132,8 +132,8 @@ function poolStep(state) {
   if (deficit(state, owner) > 0 && a.points >= menu.relief) return applyPool(state, 'relief');
   if (a.points >= menu.recruit) {
     const recruiting = chooseMode(state, 'recruit');
-    const target = eligibleStacks(recruiting).filter(front).sort((x, y) => x.men - y.men)[0];
-    if (target) return applyToStack(recruiting, target.id);
+    const site = orderRecruitSites(recruiting).sort((p, q) => Math.abs(nearestEnemy(state, p) - 3) - Math.abs(nearestEnemy(state, q) - 3))[0];
+    if (site) return orderRecruit(recruiting, site.col, site.row);
   }
   return null;
 }

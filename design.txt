@@ -1152,7 +1152,7 @@ M11 - FLAT CARD VALUES, NO FACE ABILITIES (supersedes the tiers of M10 item 3,
      Attack cost (1), man cost (2), rail (+4 hexes) and relief (1) are fixed
      numbers on the suit's order; retreats are free only for a lone man.
   5. Trench and rally limits no longer come from the card: they follow the
-     doctrine level of the suit, [1, 2, 3, 3] for level 0-3.
+     doctrine level of the suit, [1, 2, 3, 3] for level 0-3 (superseded by M25).
   6. Improvise still plays a plain rank-2 order (1 point, shifted by doctrine).
   - Simulation (100 games): A 97 / B 3 (the old rules gave 94 / 6), ~24
     rounds (was ~28), casualties A 25 / B 26 (was 35 / 38). The doctrine
@@ -1331,8 +1331,8 @@ M24. MOBILIZATION: PLACING THE ARMIES (BUILT, not playtested)
      one of the player's own settlements, forts too.
      The Logistics late moves (item 8) ignore the border rule and may end on
      the front line, but keep the other zone rules.
-  4. HEIGHT. A stack may hold at most 4 men, +1 per Offensive level. The cap
-     applies ONLY during placement; merging later is unaffected.
+  4. HEIGHT. A stack may hold at most 4 men, +1 per Offensive level, all game
+     (see M25): placement, merging and recruiting alike.
   5. DEFENSIVE - FORTS. Each placing turn, up to Defensive-level fort chips
      (1 chip per level): a fort chip is permanent defence, placed on or next
      to a settlement, also on an empty hex (the empty-hex trim, EMPTY_HEX_TRENCHES in engine.js, must skip them).
@@ -1371,3 +1371,19 @@ M24. MOBILIZATION: PLACING THE ARMIES (BUILT, not playtested)
   move that would leave any stack out of supply is refused; state.forts holds
   the fort share of state.defense; state.firstMover is the caller (turn counter
   ticks when his turn starts).
+
+M25. DOCTRINE LIMITS FOR THE WHOLE GAME (BUILT)
+    Decisions confirmed by the designer; numbers are playtest guesses.
+  1. MEN PER STACK: 4 + Offensive level (stackCap in engine.js), also after
+     mobilization. A merge that would pass the cap is refused. Stacks already
+     above it (the 1914 preset has a 5) stay, but cannot take more men.
+  2. GEAR PER STACK: Logistics level + 1 (gearCap), and still never above the
+     stack's men. It binds rally, the gear won by an assault, the Offensive
+     gear of mobilization and merging (a merge whose gear passes the cap is
+     refused [CALL]: no chips are lost).
+  3. TRENCH CHIPS PER HEX: Defensive level + 1 (trenchCap), forts excluded.
+     Replaces the [1, 2, 3, 3] tables of M11 item 5 (now 1, 2, 3, 4).
+  4. HOME FRONT RECRUIT (2 points) now raises a NEW 1-man stack on an empty
+     home settlement, like the free recruit and the mobilization recruits
+     (not enemy-held, not ruined, not cut off). It no longer adds a man to a
+     stack. It is not an action; the new stack has used its walk.

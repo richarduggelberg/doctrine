@@ -39,16 +39,14 @@
     "defensive": {
       "name": "Defence",
       "kind": "defend",
-      "limit": [1, 2, 3, 3],
       "menu": { "trench": 1 },
       "text": "{points} points: a trench chip (+1 defence, max {limit} per hex) on a stack."
     },
     "reorganizational": {
       "name": "Logistics",
       "kind": "logistics",
-      "limit": [1, 2, 3, 3],
       "menu": { "motor": 1, "rally": 2, "merge": 1, "split": 1 },
-      "text": "{points} points: motorize a stack so it walks twice this turn, as its action (1), rally +1 gear up to {limit} (2), merge adjacent stacks (1), split a stack (1)."
+      "text": "{points} points: motorize a stack so it walks twice this turn, as its action (1), rally +1 gear up to {limit} per stack (2), merge adjacent stacks (1), split a stack (1)."
     },
     "willingness": {
       "name": "Home Front",
