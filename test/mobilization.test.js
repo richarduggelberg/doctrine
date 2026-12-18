@@ -127,13 +127,20 @@ test('a round needs its full quota, then passes to the other player; the end is 
   assert.deepEqual([s3.mobilization.round, s3.mobilization.actor, s3.mobilization.left.men], [1, 'B', 8]);
 });
 
-test('five rounds place 10, 8, 6, 4 and 2 men: 30 each, and the end is called for the first placer', () => {
+test('the rounds place 10, 8, 6, 4 and 2 men, and the last round repeats until someone ends mobilization', () => {
   let s = begin();
   for (let round = 0; round < 5; round++) {
     s = playRound(s);
-    if (round < 4) s = nextRound(s);
+    assert.equal(s.mobilization.phase, 'between');
+    s = nextRound(s);
   }
   assert.deepEqual([men(s, 'A'), men(s, 'B')], [30, 30]);
+  assert.deepEqual([s.mobilization.round, s.mobilization.left.men], [5, 2], 'round 6 is another 2');
+  s = nextRound(playRound(s));
+  assert.equal(s.mobilization.left.men, 2, 'and so is round 7');
+  assert.deepEqual([men(s, 'A'), men(s, 'B')], [32, 32]);
+  s = callEnd(playRound(s), 'B');
+  assert.deepEqual([men(s, 'A'), men(s, 'B')], [34, 34]);
   assert.equal(s.mobilization.caller, 'B');
   assert.equal(s.mobilization.phase, 'moves');
 });

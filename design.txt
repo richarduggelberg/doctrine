@@ -1351,10 +1351,9 @@ M24. MOBILIZATION: PLACING THE ARMIES (BUILT, not playtested)
      round 1, 45 v 30 if never called) but costs the caller his own chips. It
      costs Defensive its forts, Offensive and Logistics almost nothing (their
      bonuses come at the end).
-     [CALL] After round 5 there is nothing to wait for: the end is called
-     automatically for the player who placed FIRST in that round, so the
-     player who placed last (the higher Logistics) also moves second.
-     Fort chips, Logistics moves and gear all happen after the call.
+     [CALL] After round 5 (the 2-man round) the last round repeats: 2 men
+     each, as many times as the players wish, until one of them calls the end
+     (M28). Fort chips, Logistics moves and gear all happen after the call.
   8. LOGISTICS - LATE MOVES. After the call, each Logistics level lets the
      player move that many stacks to any hex of the zone: first the player who
      did not call, then the caller.
@@ -1410,3 +1409,12 @@ M27. ROUT 2, RUIN 1/2, NO RETREAT INTO ANY ZONE (BUILT)
      and destroyed (all their men lost).
   3. Sim, 20 games (placement bots): A 12, B 0, turn limit 8, avg 54 turns
      (was 10 turns with rout 5): the wars last far longer, A still ahead.
+
+M28. MOBILIZATION ROUNDS REPEAT (BUILT)
+  The listed rounds (10, 8, 6, 4, 2 men) are only the start: once round 5 is
+  placed, further rounds of 2 men each (the last listed value, roundMen in
+  engine.js) can follow for as long as both players keep going; the end is no
+  longer called automatically. Every round also repeats the per-round
+  features: Willingness recruits, Defensive forts. So the total is no longer
+  fixed at 30 men; the end call is the brake. The bots in tools/simulate.mjs
+  still stop after round 5 (the first placer calls it).

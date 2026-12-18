@@ -1248,7 +1248,13 @@ function placing(next, owner) {
   m.actor = owner;
   m.phase = 'place';
   next.current = owner;
-  m.left = { men: next.mobilizationRules.rounds[m.round], recruits: levels.recruits, forts: levels.forts, moves: 0, gear: 0 };
+  m.left = { men: roundMen(next, m.round), recruits: levels.recruits, forts: levels.forts, moves: 0, gear: 0 };
+}
+
+// The men chips each player places in round `round` (from 0); the last listed round repeats until someone ends it.
+export function roundMen(state, round) {
+  const rounds = state.mobilizationRules.rounds;
+  return rounds[Math.min(round, rounds.length - 1)];
 }
 
 export function beginMobilization(state) {
@@ -1259,7 +1265,7 @@ export function beginMobilization(state) {
   next.forts = {};
   next.mobilization = { phase: 'place', round: 0, order: roundOrder(next, null), actor: null, left: null, caller: null, queue: [], moved: [] };
   placing(next, next.mobilization.order[0]);
-  next.log = [`Mobilization, round 1 of ${next.mobilizationRules.rounds.length}: Player ${next.current} places first`];
+  next.log = [`Mobilization, round 1: Player ${next.current} places first`];
   return next;
 }
 
@@ -1406,14 +1412,11 @@ export function donePlacing(state) {
   nm.phase = 'between';
   nm.left = { men: 0, recruits: 0, forts: 0, moves: 0, gear: 0 };
   next.log.push(`Round ${m.round + 1} placed: either player may end mobilization`);
-  // After the last round there is nothing left to wait for: the player who placed first calls it.
-  if (m.round + 1 >= next.mobilizationRules.rounds.length) return finishCall(next, m.order[0]);
   return next;
 }
 
 export function nextRound(state) {
   const m = requirePhase(state, 'between');
-  if (m.round + 1 >= state.mobilizationRules.rounds.length) throw new Error('That was the last round');
   const next = structuredClone(state);
   const nm = next.mobilization;
   nm.round += 1;

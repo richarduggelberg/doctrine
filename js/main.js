@@ -6,7 +6,7 @@ import {
   rankLabel, recruitSites, resolveRetreat, retreatOptions, shell, shellTargets, splitStack, strength, terrainBonus, featuresAt, assaultInfo,
   placeRecruit, orderRecruit, orderRecruitSites, supplyScan, wallOf, deficit, isRuined,
   beginMobilization, callEnd, donePlacing, finishStep, fortSites, gearTargets, lateMove, lateMoveSites, mobilizationLevels,
-  musterRecruit, musterSites, nextRound, placeFort, placeGear, placeMen, placeSites, placementZone,
+  musterRecruit, musterSites, nextRound, placeFort, placeGear, placeMen, placeSites, placementZone, roundMen,
 } from './engine.js';
 import { renderBoard } from './render.js';
 
@@ -165,13 +165,12 @@ function drawMobilize() {
   const m = state.mobilization;
   mobilizeEl.hidden = !m;
   if (!m) return;
-  const rounds = state.mobilizationRules.rounds.length;
   const levels = mobilizationLevels(state, m.actor);
   const buttons = [];
   let text;
   if (m.phase === 'place') {
     if (placeMode === 'recruit' && m.left.recruits <= 0 || placeMode === 'fort' && m.left.forts <= 0) placeMode = 'men';
-    text = `Mobilization, round ${m.round + 1} of ${rounds}: ${mobilizeStep(m)} places ${m.left.men} more men chips (a stack holds at most ${levels.height}; shift-click fills a hex). ` +
+    text = `Mobilization, round ${m.round + 1}: ${mobilizeStep(m)} places ${m.left.men} more men chips (a stack holds at most ${levels.height}; shift-click fills a hex). ` +
       `Own soil in supply and outside enemy zones only, on or next to one of your settlements, and not touching the border.` +
       `${levels.recruits ? ` Willingness: ${m.left.recruits} recruit(s) on empty home towns, on top of the round.` : ''}` +
       `${levels.forts ? ` Defence: ${m.left.forts} fort chip(s), on or next to a settlement.` : ''}`;
@@ -181,9 +180,8 @@ function drawMobilize() {
     if (levels.forts) buttons.push(mode('fort', `Fort (${m.left.forts})`, true, m.left.forts <= 0));
     buttons.push(`<button data-mact="done">Done placing</button>`);
   } else if (m.phase === 'between') {
-    const last = m.round + 1 >= rounds;
-    text = `Round ${m.round + 1} of ${rounds} placed. ${last ? '' : 'Either player may end mobilization now (unplaced chips of both are forfeited and the caller moves first), or the next round begins.'}`;
-    if (!last) buttons.push(`<button data-mact="next">Next round (${state.mobilizationRules.rounds[m.round + 1]} men)</button> `);
+    text = `Round ${m.round + 1} placed. Either player may end mobilization now (unplaced chips of both are forfeited and the caller moves first), or the next round begins. The last round (${roundMen(state, Infinity)} men) repeats until someone ends it.`;
+    buttons.push(`<button data-mact="next">Next round (${roundMen(state, m.round + 1)} men)</button> `);
     for (const p of ['A', 'B']) buttons.push(`<button data-mact="call-${p}">Player ${p} ends mobilization</button> `);
   } else if (m.phase === 'moves') {
     text = `${mobilizeStep(m)} (Logistics ${levels.moves}): move up to ${m.left.moves} more stack(s) anywhere in your zone, the front line included. Click a stack, then an empty highlighted hex.`;

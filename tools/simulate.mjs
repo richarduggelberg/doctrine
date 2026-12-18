@@ -5,7 +5,7 @@ import {
   endOrder, endTurn, fortification, getStack, improvise,   improviseIssue, legalAttacks, legalMerges, legalMoves,
   mergeStacks, moveStack, setIssue, placeRecruit, orderRecruit, orderRecruitSites, playCard, recruitSites, resolveRetreat, retreatOptions, shell,
   shellTargets, HIT_FLOOR, legalPrepared, beginMobilization, donePlacing, finishStep, fortSites, gearTargets,
-  mobilizationLevels, musterRecruit, musterSites, nextRound, placeFort, placeGear, placeMen, placeSites, stackAt,
+  mobilizationLevels, musterRecruit, musterSites, nextRound, callEnd, placeFort, placeGear, placeMen, placeSites, stackAt,
 } from '../js/engine.js';
 import { distance, key } from '../js/hex.js';
 
@@ -270,7 +270,9 @@ function mobilize(state) {
         const room = mobilizationLevels(state, m.actor).height - (stackAt(state, site.col, site.row)?.men ?? 0);
         state = placeMen(state, site.col, site.row, Math.min(room, m.left.men));
       } else state = donePlacing(state);
-    } else if (m.phase === 'between') state = nextRound(state);
+    } else if (m.phase === 'between') {
+      state = m.round + 1 >= state.mobilizationRules.rounds.length ? callEnd(state, m.order[0]) : nextRound(state);
+    }
     else if (m.phase === 'gear' && m.left.gear > 0 && gearTargets(state).length) {
       state = placeGear(state, gearTargets(state).sort((x, y) => y.men - x.men)[0].id);
     } else state = finishStep(state);
