@@ -1,7 +1,8 @@
 {
   "handSize": 7,
   "startHand": 4,
-  "drawPerTurn": 2,
+  "drawPerTurn": 1,
+  "actionBase": 3,
   "supplyRange": 4,
   "move": 2,
   "symbols": {
@@ -34,26 +35,26 @@
       "attackCost": 1,
       "shellCost": 2,
       "preparedCost": 3,
-      "text": "Each stack gets one action a turn: walk, shell, assault or grind (merge and split count too). An assault needs more strength (men + gear) than the defender's men + gear + terrain + trench chips, and always costs the attacker 2 men. The beaten stack retreats to a free hex outside enemy zones and the attacker advances; a defender with nowhere to retreat is destroyed. A failed or tied assault is not allowed: grind instead (you lose 1 man and nobody moves; the defender's hex loses 1 trench chip, and with none left the defender loses 1 man, never below 1). Every attack, assault or grind, costs {attackCost} point. A prepared assault costs {preparedCost} points in all, and the attacker loses 1 man instead of 2; the rout moves the tug-of-war marker 5 against the loser either way. A shooter next to its target can shell it: {shellCost} points land one hit, which strips a trench chip, or with none left takes 1 man, never below 1 man; no loss to you. Only an assault can destroy a stack."
+      "text": "Play in the cards phase: {points} points to spend in the action phase. At most {stacks} stacks may act in a turn, and each acts once: walk, shell, assault, grind, merge, split or motorize. An assault needs more strength (men + gear) than the defender's men + gear + terrain + trench chips, and always costs the attacker 2 men. The beaten stack retreats to a free hex outside enemy zones and the attacker advances; a defender with nowhere to retreat is destroyed. A failed or tied assault is not allowed: grind instead (you lose 1 man and nobody moves; the defender's hex loses 1 trench chip, and with none left the defender loses 1 man, never below 1). Every attack, assault or grind, costs {attackCost} point. A prepared assault costs {preparedCost} points in all, and the attacker loses 1 man instead of 2; a rout moves the tug-of-war marker {routPush} against the loser either way. A shooter next to its target can shell it: {shellCost} points land one hit, which strips a trench chip, or with none left takes 1 man, never below 1 man; no loss to you. Only an assault can destroy a stack. Points not spent by the end of the action phase are lost."
     },
     "defensive": {
       "name": "Defence",
       "kind": "defend",
       "menu": { "trench": 1 },
-      "text": "{points} points: a trench chip (+1 defence, max {limit} per hex) on a stack."
+      "text": "Play in the cards phase: {points} points to spend in the action phase on trench chips (1 point each; +1 defence, max {limit} per hex). Trenching is not an action. Points not spent by the end of the action phase are lost."
     },
     "reorganizational": {
       "name": "Logistics",
       "kind": "logistics",
       "menu": { "motor": 1, "rally": 2, "merge": 1, "split": 1 },
-      "text": "{points} points: motorize a stack so it walks twice this turn, as its action (1), rally +1 gear up to {limit} per stack (2), merge adjacent stacks (1), split a stack (1)."
+      "text": "Play in the cards phase: {points} points to spend in the action phase. Motorize a stack so it walks twice, as its action (1); merge adjacent stacks (1); split a stack (1): each of these is an action of one of the {stacks} stacks that may act in a turn. Rally +1 gear up to {limit} per stack (2) is not an action. Points not spent by the end of the action phase are lost."
     },
     "willingness": {
       "name": "Home Front",
       "kind": "homefront",
       "relief": 1,
       "menu": { "relief": 3, "recruit": 2 },
-            "text": "{points} points: relief moves the marker {relief} back toward the centre while it is on your side (3), recruit +1 man in a home stack (2)."
+      "text": "Play in the cards phase: {points} points. Relief (3 points) is spent at once, in the cards phase: the marker moves {relief} back toward the centre while it is on your side. What is left waits for the recruit phase, where each recruit (2 points) is +1 man in a stack on an unruined home town (one recruit per stack a turn) or a new 1-man stack on an empty home town. Unspent points are lost at the end of the turn."
     }
   }
 }

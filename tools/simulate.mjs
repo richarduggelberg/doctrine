@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import {
   applyPool, applyToStack, assaultInfo, attack, cardIssue, chooseMode, createGame, deficit, discardCard, eligibleStacks,
-  endOrder, endTurn, fortification, getStack, improvise,   improviseIssue, legalAttacks, legalMerges, legalMoves,
+  endPhase, endTurn, fortification, getStack, improvise,   improviseIssue, legalAttacks, legalMerges, legalMoves,
   mergeStacks, moveStack, setIssue, placeRecruit, orderRecruit, orderRecruitSites, playCard, recruitSites, resolveRetreat, retreatOptions, shell,
   shellTargets, HIT_FLOOR, legalPrepared, beginMobilization, donePlacing, finishStep, fortSites, gearTargets,
   mobilizationLevels, musterRecruit, musterSites, nextRound, callEnd, placeFort, placeGear, placeMen, placeSites, stackAt,
@@ -30,8 +30,8 @@ for (const side of ['A', 'B']) {
 const games = Number(process.argv[2] ?? 300);
 const maxTurns = Number(process.argv[3] ?? 80);
 const SLACK_PER_EXHAUSTION = Number(process.argv[4] ?? 3);
-// Orders a bot may play in one turn (the rules have no limit; the hand is the limit).
-const MAX_ORDERS = Number(process.env.MAX_ORDERS ?? 8);
+// Plays tried per turn before the bot gives up and just walks (the rules allow only one play a turn).
+const MAX_ORDERS = Number(process.env.MAX_ORDERS ?? 40);
 
 const enemyOf = (state) => state.stacks.filter((s) => s.owner !== state.current);
 const nearestEnemy = (state, hex) => Math.min(...enemyOf(state).map((e) => distance(hex, e)));
@@ -130,8 +130,8 @@ function poolStep(state) {
     return null;
   }
   // Home front: relief when the marker is against us, otherwise a recruit when there is spare strength to add.
-  if (deficit(state, owner) > 0 && a.points >= menu.relief) return applyPool(state, 'relief');
-  if (a.points >= menu.recruit) {
+  if (state.phase === 'cards' && deficit(state, owner) > 0 && a.points >= menu.relief) return applyPool(state, 'relief');
+  if (state.phase === 'recruit' && a.points >= menu.recruit) {
     const recruiting = chooseMode(state, 'recruit');
     const site = orderRecruitSites(recruiting).sort((p, q) => Math.abs(nearestEnemy(state, p) - 3) - Math.abs(nearestEnemy(state, q) - 3))[0];
     if (site) return orderRecruit(recruiting, site.col, site.row);
@@ -206,48 +206,45 @@ function improvisations(state) {
   return options;
 }
 
-function playOrders(state, suits) {
-  for (let guard = 0; guard < MAX_ORDERS && !state.over; guard++) {
-    let acted = false;
-    const opens = [
-      ...candidates(state).filter(([uid]) => suits.includes(state.hands[state.current].find((c) => c.uid === uid).suit))
-        .map((uids) => (s) => playCard(s, ...uids)),
-      ...improvisations(state).filter(([, , to]) => suits.includes(to)).map((args) => (s) => improvise(s, ...args)),
-    ];
-    for (const open of opens) {
-      let current = open(state);
-      let did = !current.active;
-      while (current.active && !current.over) {
-        const next = act(current);
-        if (!next) break;
-        current = next;
-        did = true;
-      }
-      if (current.active?.acted) did = true;
-      if (current.active) current = endOrder(current);
-      state = current;
-      if (did) {
-        acted = true;
-        break;
-      }
-    }
-    if (!acted) break;
+// A whole turn with one play (or none): relief in the cards phase, then the banked points are spent on the
+// highest-value actions, the reserves walk, and the recruits arrive last. `did` says whether the play was worth it.
+function fullTurn(state, open) {
+  let s = open ? open(state) : state;
+  const start = s.active?.points ?? 0;
+  while (s.active?.kind === 'homefront' && !s.over && deficit(s, s.current) > 0 && s.active.points >= s.active.menu.relief) {
+    s = applyPool(s, 'relief');
   }
-  return state;
+  s = endPhase(s);
+  while (s.active && s.active.kind !== 'homefront' && !s.over) {
+    const next = act(s);
+    if (!next) break;
+    s = next;
+  }
+  if (s.over) return { state: s, did: true };
+  let did = s.active ? s.active.points < start : false;
+  s = freeMoves(s);
+  s = endPhase(s);
+  while (s.active?.kind === 'homefront' && !s.over) {
+    const next = poolStep(s);
+    if (!next) break;
+    s = next;
+  }
+  s = musterRecruits(s);
+  did = did || (s.active ? s.active.points < start : false);
+  return { state: s, did };
 }
 
-// Fight first (Offensive orders, with the stacks already in contact), then motorize and walk the rest forward, then play
-// the other orders (so a stack that just walked up can dig in).
+// Try the plays in order of priority and take the first one that is put to use; otherwise just walk and recruit.
 function takeTurn(state) {
-  state = playOrders(musterRecruits(state), ['aggressive']);
-  state = playOrders(state, ['reorganizational']);
-  state = playOrders(freeMoves(state), ['defensive', 'willingness']);
-  const hand = state.hands[state.current];
-  // Dead cards (no stack can use them) are thrown away to make room in the hand.
-  for (const dead of hand.filter((c) => /No stack/.test(cardIssue(state, c) ?? ''))) {
-    if (!state.over) state = discardCard(state, dead.uid);
+  const opens = [
+    ...candidates(state).map((uids) => (s) => playCard(s, ...uids)),
+    ...improvisations(state).map((args) => (s) => improvise(s, ...args)),
+  ];
+  for (const open of opens.slice(0, MAX_ORDERS)) {
+    const trial = fullTurn(state, open);
+    if (trial.did) return trial.state;
   }
-  return state;
+  return fullTurn(state, null).state;
 }
 
 // Mobilization bot: tall stacks (and recruits, forts) on the legal hexes nearest the enemy capital, Logistics moves

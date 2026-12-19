@@ -1,5 +1,6 @@
 import {
   applyPool, applyToStack, attack, cardIssue, cardText, chooseMode, createGame, discardCard,
+  actionLimit, actionsLeft, endPhase, modePhase,
   doctrineLevel, eligibleStacks, endOrder, endTurn, getStack, IMPROVISED_RANK, improvise, improviseIssue, inEnemyZoc, isCutOff,
   isDirectOrder, legalAttacks, legalPrepared, PREPARED_SAVING, ASSAULT_COST,
   legalMerges, legalMoves, legalSplits, mergeStacks, moveStack, needsTarget, orderInfo, setIssue, playCard,
@@ -23,6 +24,7 @@ const turnLabel = $('turn');
 const infoPanel = $('info');
 const logList = $('log');
 const endTurnButton = $('end-turn');
+const endPhaseButton = $('end-phase');
 const decisionPanel = $('decision');
 const decisionText = $('decision-text');
 const orderPanel = $('order');
@@ -54,6 +56,8 @@ const MODE_LABELS = {
   trench: 'Trench', motor: 'Motorize', rally: 'Rally +1 gear', merge: 'Merge', split: 'Split',
   relief: 'Relief', recruit: 'Recruit',
 };
+
+const PHASE_NAMES = { cards: 'cards phase', action: 'action phase', recruit: 'recruit phase' };
 
 let map;
 let config;
@@ -201,7 +205,7 @@ function targetsFor(id) {
   }
   if (!id || state.pending) return { hexes: [], enemies: [], friends: [] };
   return {
-    hexes: [...(state.active ? [] : legalMoves(state, id)), ...legalSplits(state, id)],
+    hexes: [...legalMoves(state, id), ...legalSplits(state, id)],
     enemies: legalAttacks(state, id),
     friends: legalMerges(state, id),
   };
@@ -222,7 +226,7 @@ function draw() {
   const pending = state.pending;
   const mob = state.mobilization;
   const t = targetsFor(selectedId);
-  const mover = !state.active && !pending && !state.over && !mob;
+  const mover = state.phase === 'action' && !pending && !state.over && !mob;
   const picks = mob ? new Set(mobilizeStacks().map((s) => s.id)) : null;
   renderBoard(svg, state, {
     selectedId,
@@ -237,9 +241,13 @@ function draw() {
     eligible: picks ?? new Set(eligibleStacks(state).map((s) => s.id)),
     loserId: pending?.loserId,
   });
-  turnLabel.textContent = mob ? `Mobilization - Player ${state.current}` : `Turn ${state.turn} - Player ${state.current}`;
+  turnLabel.textContent = mob
+    ? `Mobilization - Player ${state.current}`
+    : `Turn ${state.turn} - Player ${state.current} - ${PHASE_NAMES[state.phase]}`;
   turnLabel.className = `owner-${state.current}`;
   endTurnButton.disabled = Boolean(pending) || Boolean(state.over) || Boolean(mob);
+  endPhaseButton.disabled = endTurnButton.disabled;
+  endPhaseButton.textContent = { cards: 'To action phase', action: 'To recruit phase', recruit: 'End turn' }[state.phase] ?? 'Next phase';
   drawMobilize();
   drawInfo();
   drawStatus();
@@ -273,10 +281,14 @@ function drawInfo() {
     return;
   }
   const stack = selectedId && getStack(state, selectedId);
-  const muster = state.recruits[state.current] > 0 && !state.over
+  const muster = state.phase === 'recruit' && state.recruits[state.current] > 0 && !state.over
     ? ` ${state.recruits[state.current]} recruit(s) to muster: click a highlighted empty home town (${recruitSites(state).length} available).` : '';
   if (!stack) {
-    infoPanel.textContent = `Play a card from your hand, then use the highlighted stacks. Without an order every stack can walk ${state.move} hexes (dotted halo); entering an enemy zone is free but ends the walk.${muster}`;
+    infoPanel.textContent = {
+      cards: `Cards phase: play at most one order (a card, a set or an improvisation), or press "To action phase" to skip. Home Front relief is spent now.`,
+      action: `Action phase: ${actionsLeft(state)} of ${actionLimit(state, state.current)} stacks may still act. Every stack can walk ${state.move} hexes (dotted halo); entering an enemy zone is free but ends the walk. Spend the banked points on the highlighted stacks.`,
+      recruit: `Recruit phase.${muster || ' Nothing to place.'} Press "End turn" when done.`,
+    }[state.phase];
     return;
   }
   const lines = [
@@ -310,7 +322,7 @@ function doctrineText(owner) {
 function drawStatus() {
   const other = state.current === 'A' ? 'B' : 'A';
   statusLine.textContent =
-    `Doctrine ${state.current}: ${doctrineText(state.current)} | Doctrine ${other}: ${doctrineText(other)} | Orders played: ${state.played} | ` +
+    `Doctrine ${state.current}: ${doctrineText(state.current)} | Doctrine ${other}: ${doctrineText(other)} | Plays this turn: ${state.played}/1 | ` +
     `Deck: ${state.decks[state.current].length} | ` +
     `Player ${other} holds ${state.hands[other].length} cards | ` +
     `Men lost A ${state.casualties.A}, B ${state.casualties.B} | ` +
@@ -348,16 +360,19 @@ function drawOrder() {
   }
   if (active.kind !== 'attack' || attackMode === 'shell' && !canShell() || attackMode === 'prepared' && !canPrepare()) attackMode = 'attack';
   const pool = Boolean(active.menu);
-  const left = active.attackCost || pool || active.kind === 'attack' ? ` (${active.points} points left)` : '';
+  const here = Object.entries(active.menu ?? {}).filter(([mode]) => modePhase(mode) === state.phase);
+  const left = ` (${active.points} points left)`;
   const key = pool && active.mode ? `${active.kind}:${active.mode}` : active.kind;
-  orderText.textContent = `${active.name}${left}: ${INSTRUCTIONS[key] ?? INSTRUCTIONS[active.kind]}`;
-  if (pool && Object.keys(active.menu).length > 1) {
+  orderText.textContent = state.phase === 'cards'
+    ? `${active.name}${left}: banked for the action phase${pool && here.length ? '; Home Front relief can be spent now' : ''}.`
+    : `${active.name}${left}: ${INSTRUCTIONS[key] ?? INSTRUCTIONS[active.kind]}`;
+  if (pool && here.length && (here.length > 1 || state.phase === 'cards')) {
     modesEl.hidden = false;
-    modesEl.innerHTML = Object.entries(active.menu).map(([mode, cost]) =>
+    modesEl.innerHTML = here.map(([mode, cost]) =>
       `<button data-mode="${mode}" class="${mode === active.mode ? 'on' : ''}" ${active.points < cost ? 'disabled' : ''}>` +
       `${MODE_LABELS[mode]} (${cost})</button>`).join(' ');
   }
-  if (active.kind === 'attack' && !state.pending && active.points > 0) {
+  if (active.kind === 'attack' && state.phase === 'action' && !state.pending && active.points > 0) {
     modesEl.hidden = false;
     modesEl.innerHTML =
       `<button data-attack="attack" class="${attackMode === 'attack' ? 'on' : ''}">Assault / grind</button> ` +
@@ -366,8 +381,8 @@ function drawOrder() {
       `<button data-attack="shell" class="${attackMode === 'shell' ? 'on' : ''}" ${canShell() || attackMode === 'shell' ? '' : 'disabled'}>` +
       `Shell (${active.shellCost} points: a trench chip, or a man if none are left)</button>`;
   }
-  endOrderButton.textContent = active.acted || active.used.length ? 'Finish order' : 'Cancel order';
-  endOrderButton.disabled = Boolean(state.pending);
+  endOrderButton.hidden = state.phase !== 'cards';
+  endOrderButton.disabled = Boolean(state.pending) || active.acted;
 }
 
 function drawDecision() {
@@ -545,6 +560,8 @@ svg.addEventListener('click', (event) => {
       return attempt(() => attack(state, from, id, attackMode === 'prepared'));
     }
     if (t.friends.some((s) => s.id === id)) return attempt(() => mergeStacks(state, selectedId, id));
+    const onto = getStack(state, id);
+    if (onto && inList(orderRecruitSites(state), onto.col, onto.row)) return attempt(() => orderRecruit(state, onto.col, onto.row));
     const canUse = eligibleStacks(state).some((s) => s.id === id);
     if (canUse && isDirectOrder(state)) return attempt(() => applyToStack(state, id));
     selectedId = selectedId === id ? null : id;
@@ -557,8 +574,8 @@ svg.addEventListener('click', (event) => {
     const col = Number(hexEl.dataset.col);
     const row = Number(hexEl.dataset.row);
     const id = selectedId;
-    if (!state.active && inList(legalMoves(state, id), col, row)) return attempt(() => moveStack(state, id, col, row));
     if (inList(legalSplits(state, id), col, row)) return attempt(() => splitStack(state, id, col, row));
+    if (inList(legalMoves(state, id), col, row)) return attempt(() => moveStack(state, id, col, row));
   }
   const orderSite = hexEl && inList(orderRecruitSites(state), Number(hexEl.dataset.col), Number(hexEl.dataset.row));
   if (orderSite) {
@@ -650,7 +667,9 @@ improviseEl.addEventListener('click', (event) => {
 });
 endOrderButton.addEventListener('click', () => attempt(() => endOrder(state)));
 endTurnButton.addEventListener('click', () => attempt(() => endTurn(state)));
+endPhaseButton.addEventListener('click', () => attempt(() => endPhase(state)));
 $('over-new').addEventListener('click', newGame);
 $('new-game').addEventListener('click', newGame);
 
 start();
+

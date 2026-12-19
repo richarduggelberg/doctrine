@@ -211,7 +211,7 @@ test('calling the end forfeits unplaced chips; late moves and gear go non-caller
   s = finishStep(s);
   assert.equal(s.mobilization, null);
   assert.deepEqual([s.current, s.turn], ['B', 1]);
-  assert.equal(s.recruits.B, s.recruitsPerTurn);
+  assert.deepEqual([s.phase, s.recruits.B, s.played], ['cards', 0, 0], 'the war opens with the cards phase; recruits come last');
   const next = endTurn(endTurn(s));
   assert.deepEqual([next.current, next.turn], ['B', 2]);
 });

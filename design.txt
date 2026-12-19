@@ -1442,3 +1442,33 @@ M30. GEAR AND TRENCHES ARE LIMITED BY DOCTRINE ALONE (BUILT)
   stop only at the cap, and a merge that leaves gear behind leaves exactly 1
   man with all of it (M29 item 2 no longer adds men to carry it). Trenches
   never depended on men; the empty-hex trim (1 chip) is unchanged.
+
+M31. THREE-PHASE TURNS, ONE PLAY, ACTION LIMIT (BUILT)
+  1. A war turn has three phases (state.phase): CARDS, ACTION, RECRUIT.
+     Cards: at most ONE play a turn, which is a single card, a same-suit
+     set (so "a set of 7" is possible) or an improvisation. Points are kept
+     per suit as before. Action: stacks walk (free) and the banked points pay
+     for attacks, shells, trench, rally, merge, split and motorize. Recruit:
+     every recruit is placed, the standard free one and the Home Front ones.
+     endPhase() moves on; the recruit phase ends the turn; endTurn() can still
+     be called early (unplaced recruits are lost). A play can be taken back
+     (endOrder) while nothing of it was spent.
+  2. The banked points of a non-Home-Front play expire at the end of the
+     action phase. [CALL] Home Front relief is spent directly in the cards
+     phase ("relief happens directly"); what is left waits for the recruit
+     phase, where 2 points raise a recruit (M29 rules unchanged; a stack still
+     receives at most one recruit a turn). Trench and rally are action-phase.
+  3. ACTION LIMIT: at most Logistics level + 3 (actionBase in cards.json)
+     different stacks may act in a turn. Walking, shelling, attacking,
+     merging (the source), splitting and motorizing each count a stack once
+     (state.actors). Trench, rally, relief, recruits, retreats and advances
+     do not count.
+  4. Draw 1 card at the end of each turn (drawPerTurn 1), hand limit 7; the
+     starting hand stays 4 [CALL, open].
+  5. Card texts rewritten for the new flow. The fort limit stays a per-hex
+     cap (Defensive level + 1). The mobilization border exclusion already
+     covers every border (enemy and neutral), so it needed no change.
+  6. Bots (tools/simulate.mjs) now play one card a turn: 12 games, 100 turns:
+     A 3, B 0, 9 timeouts (was A 12 / B 0 / 8 timeouts of 20): the war is
+     slower and the attacker's lead is smaller but B still cannot win. Needs
+     a tuning pass (actionBase, draw rate, startHand).

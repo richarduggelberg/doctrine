@@ -44,6 +44,24 @@ export function trenchCap(state, owner) {
 // Whether a stack can take one more gear chip.
 const canTakeGear = (state, stack) => stack.gear < gearCap(state, stack.owner);
 
+// How many different stacks may use their action in one turn: `actionBase` (3) + Logistics level. A stack that walks,
+// shells, assaults, grinds, merges, splits or is motorized has used its action and is in `state.actors`.
+export function actionLimit(state, owner) {
+  return state.actionBase + doctrineLevel(state, owner, 'reorganizational');
+}
+export const actionsLeft = (state) => Math.max(0, actionLimit(state, state.current) - state.actors.length);
+const mayAct = (state, stack) => state.actors.includes(stack.id) || state.actors.length < actionLimit(state, stack.owner);
+function markActor(state, id) {
+  if (!state.actors.includes(id)) state.actors.push(id);
+}
+
+// A turn has three phases: 'cards' (play at most one card or set; its points are banked, and relief is spent at
+// once), 'action' (stacks move and fight, and the banked points pay for it) and 'recruit' (every recruit arrives).
+export const PHASES = ['cards', 'action', 'recruit'];
+// The phase in which each Home Front menu entry may be spent; every other entry belongs to the action phase.
+const MODE_PHASE = { relief: 'cards', recruit: 'recruit' };
+export const modePhase = (mode) => MODE_PHASE[mode] ?? 'action';
+
 // Ordinary playing cards: rank 2-10, J 11, Q 12, K 13, Ace 14 (high). Each suit has a fixed function.
 export const rankLabel = (rank) => ({ 11: 'J', 12: 'Q', 13: 'K', 14: 'A' })[rank] ?? String(rank);
 
@@ -73,6 +91,8 @@ export function orderInfo(state, owner, cards) {
   }
   if (def.kind === 'defend') values.limit = trenchCap(state, owner);
   if (def.kind === 'logistics') values.limit = gearCap(state, owner);
+  values.routPush = state.surrender.routPush;
+  values.stacks = actionLimit(state, owner);
   values.points = cards.reduce((sum, c) => sum + cardValue(state, owner, c.suit, c.rank), cards.length - 1);
   return { def, values, menu: def.menu ?? null };
 }
@@ -247,8 +267,12 @@ export function createGame(map, config, seed = 1) {
     doctrineShift: [...config.doctrineShift],
     cardValue: { ...config.cardValue },
     maxLevel: config.maxLevel,
+    actionBase: config.actionBase ?? 3,
+    // The turn phase ('cards', 'action', 'recruit') and the stacks that have used their action this turn.
+    phase: 'cards',
+    actors: [],
     handSize: config.handSize,
-    // Orders are unlimited; the hand is the bank: it starts at `startHand`, gains `drawPerTurn` cards at the end of
+    // One play per turn; the hand is the bank: it starts at `startHand`, gains `drawPerTurn` cards at the end of
     // each turn, and never holds more than `handSize`.
     drawPerTurn: config.drawPerTurn,
     supplyRange: config.supplyRange,
@@ -285,7 +309,6 @@ export function createGame(map, config, seed = 1) {
     shuffle(state, state.decks[owner]);
     draw(state, owner, config.startHand);
   }
-  state.recruits[state.current] = recruitsFor(state);
   return state;
 }
 
@@ -491,12 +514,13 @@ function freeNeighbors(state, stack) {
 // rules. Trenches, rallying, relief and recruiting are not actions, and neither are forced moves (a retreat or the
 // advance after a win).
 function canStep(state, stack) {
-  return !stack.fought && !stack.halted && !stack.stalled && stack.moved < state.move;
+  return !stack.fought && !stack.halted && !stack.stalled && stack.moved < state.move && mayAct(state, stack);
 }
 
-// Has this stack not yet used its action for fighting, merging, splitting or motorizing (it has not walked or fought)?
-function canAct(stack) {
-  return !stack.fought && stack.moved === 0 && !stack.motor;
+// Has this stack not yet used its action for fighting, merging, splitting or motorizing (it has not walked or fought),
+// and does the turn's action limit leave it one?
+function canAct(state, stack) {
+  return !stack.fought && stack.moved === 0 && !stack.motor && mayAct(state, stack);
 }
 
 function directTargets(state, stack) {
@@ -523,11 +547,9 @@ function playIssue(state, cards) {
   if (state.mobilization) return 'The armies are still mobilizing';
   if (state.over) return 'The game is over';
   if (state.pending) return 'Resolve the battle first';
-  if (state.active) return 'Finish the current order first';
+  if (state.phase !== 'cards') return 'Cards are played in the cards phase';
+  if (state.played > 0) return 'Only one play a turn';
   if (cards.some((c) => c.suit !== cards[0].suit)) return 'A set needs cards of the same suit';
-  const { def, values } = orderInfo(state, state.current, cards);
-  const own = state.stacks.filter((s) => s.owner === state.current);
-  if (!own.some((s) => eligible(state, def.kind, s, { payable: (values.points ?? 0) >= (values.attackCost ?? 0) }))) return 'No stack can use this order';
   return null;
 }
 
@@ -608,35 +630,35 @@ function finishActive(next) {
   next.active = null;
 }
 
-// An attack order stays open while some stack can still shell, grind or assault with the points left.
-function autoFinish(next) {
-  const a = next.active;
-  if (!a || a.kind !== 'attack' || next.pending || next.over) return;
-  const live = next.stacks.some(
-    (s) => s.owner === next.current && !isCutOff(next, s)
-      && (canPayAttack(a) && attackOptions(next, s).length > 0 || shellTargets(next, s.id).length > 0),
-  );
-  if (!live) finishActive(next);
-}
-
-function cancelActive(next) {
-  const name = next.orders[next.active.suit].name;
-  if (!next.active.acted) {
-    next.hands[next.current].push(...next.active.cards);
-    next.played -= 1;
-    next.log.push(`${next.current} cancels ${name}`);
-    next.active = null;
-  } else {
-    next.log.push(`${next.current} ends ${name}`);
-    finishActive(next);
-  }
-}
-
-// Cancel an unused order (card returns to hand) or end a partly used one.
+// Take back the play made this turn: only in the cards phase and before any of its points were spent.
 export function endOrder(state) {
-  if (!state.active || state.pending) throw new Error('No order to end');
+  if (!state.active || state.pending || state.phase !== 'cards' || state.active.acted) throw new Error('No play to take back');
   const next = structuredClone(state);
-  cancelActive(next);
+  next.hands[next.current].push(...next.active.cards);
+  next.played -= 1;
+  next.log.push(`${next.current} takes back ${next.active.name}`);
+  next.active = null;
+  return next;
+}
+
+// Moves the turn on: cards -> action -> recruit, and the recruit phase ends the turn. The points banked for the
+// action phase expire with it; Home Front points stay for the recruit phase.
+export function endPhase(state) {
+  if (state.mobilization) throw new Error('The armies are still mobilizing');
+  if (state.over) throw new Error('The game is over');
+  if (state.pending) throw new Error('Resolve the battle first');
+  if (state.phase === 'recruit') return endTurn(state);
+  const next = structuredClone(state);
+  if (next.phase === 'cards') {
+    next.phase = 'action';
+    next.log.push(`${next.current}: action phase (${actionsLeft(next)} stacks may act)`);
+    return next;
+  }
+  next.phase = 'recruit';
+  if (next.active && next.active.kind !== 'homefront') finishActive(next);
+  if (next.active) next.active.mode = 'recruit';
+  next.recruits[next.current] = recruitsFor(next);
+  next.log.push(`${next.current}: recruit phase`);
   return next;
 }
 
@@ -651,9 +673,10 @@ export function discardCard(state, uid) {
   return next;
 }
 
+// The banked points of the given kind, while the action phase is on and the stack is the current player's.
 function activeFor(state, kind, stack) {
   const a = state.active;
-  return a && !state.pending && !state.over && a.kind === kind && stack && stack.owner === state.current ? a : null;
+  return a && !state.pending && !state.over && state.phase === 'action' && a.kind === kind && stack && stack.owner === state.current ? a : null;
 }
 
 // What a stack can target with the active pool card's current menu entry:
@@ -663,18 +686,21 @@ function poolOptions(state, mode, stack) {
   const { values } = state.active;
   switch (mode) {
     case 'trench': return (state.defense[key(stack.col, stack.row)] ?? 0)     - (state.forts[key(stack.col, stack.row)] ?? 0) < trenchCap(state, stack.owner) ? [stack] : [];
-    case 'motor': return canAct(stack) ? [stack] : [];
-        case 'rally': return canTakeGear(state, stack) ? [stack] : [];
-        case 'merge': return canAct(stack)
-          ? adjacentStacks(state, stack, true).filter((t) => mergePlan(state, stack, t))
-          : [];
-    case 'split': return stack.men >= 2 && canAct(stack) ? freeNeighbors(state, stack) : [];
+    case 'motor': return canAct(state, stack) ? [stack] : [];
+    case 'rally': return canTakeGear(state, stack) ? [stack] : [];
+    case 'merge': return canAct(state, stack)
+      ? adjacentStacks(state, stack, true).filter((t) => mergePlan(state, stack, t))
+      : [];
+    case 'split': return stack.men >= 2 && canAct(state, stack) ? freeNeighbors(state, stack) : [];
     default: return [];
   }
 }
 
-function poolReady(a) {
-  return POOLS.has(a.kind) && a.mode && a.points >= a.menu[a.mode];
+// Is a menu entry chosen, affordable and in its phase?
+function poolReady(state) {
+  const a = state.active;
+  return Boolean(a) && POOLS.has(a.kind) && Boolean(a.mode) && a.points >= a.menu[a.mode]
+    && state.phase === modePhase(a.mode) && !state.pending && !state.over;
 }
 
 // Stacks that can currently be chosen for the active order.
@@ -683,9 +709,10 @@ export function eligibleStacks(state) {
   if (!a || state.pending || state.over) return [];
   const mine = state.stacks.filter((s) => s.owner === state.current);
   if (POOLS.has(a.kind)) {
-    if (!poolReady(a) || !TARGETED.has(a.mode)) return [];
+    if (!poolReady(state) || !TARGETED.has(a.mode)) return [];
     return mine.filter((s) => poolOptions(state, a.mode, s).length > 0);
   }
+  if (state.phase !== 'action') return [];
   return mine.filter((s) => !a.used.includes(s.id) && eligible(state, a.kind, s, { payable: canPayAttack(a) }));
 }
 
@@ -742,7 +769,7 @@ function walkReach(state, stack) {
 
 export function legalMoves(state, id) {
   const stack = getStack(state, id);
-  if (!stack || stack.owner !== state.current || state.pending || state.over || state.mobilization || !canStep(state, stack)) return [];
+  if (!stack || stack.owner !== state.current || state.pending || state.over || state.mobilization || state.phase !== 'action' || !canStep(state, stack)) return [];
   // A stack may not walk out of supply: its destination must be supplied by the others (without this stack).
   const others = { ...state, stacks: state.stacks.filter((s) => s.id !== id) };
   const { reach } = supplyScan(others, stack.owner);
@@ -758,6 +785,7 @@ export function moveStack(state, id, col, row) {
   stack.col = col;
   stack.row = row;
   stack.moved += move.dist;
+  markActor(next, id);
   if (inEnemyZoc(next, stack.owner, col, row)) stack.halted = true;
   if (fortification(next, col, row) > 0) stack.stalled = true;
   // A motorized stack starts its second walk as soon as the first is over.
@@ -800,7 +828,7 @@ function attackOk(state, stack, target) {
 
 // Enemy stacks a stack could attack. A stack that has acted this turn cannot attack.
 function attackOptions(state, stack) {
-  if (!canAct(stack) || stack.men < MIN_ATTACKER_MEN) return [];
+  if (!canAct(state, stack) || stack.men < MIN_ATTACKER_MEN) return [];
   return directTargets(state, stack).filter((t) => attackOk(state, stack, t));
 }
 
@@ -853,7 +881,7 @@ export function shellCost(state, target) {
 export function shellTargets(state, shooterId) {
   const shooter = getStack(state, shooterId);
   const a = activeFor(state, 'attack', shooter);
-  if (!a || !canAct(shooter) || isCutOff(state, shooter)) return [];
+  if (!a || !canAct(state, shooter) || isCutOff(state, shooter)) return [];
   return adjacentStacks(state, shooter, false).filter((t) => a.points >= shellCost(state, t));
 }
 
@@ -865,6 +893,7 @@ export function shell(state, shooterId, targetId) {
   next.active.points -= effect.cost;
   next.active.acted = true;
   getStack(next, shooterId).fought = true;
+  markActor(next, shooterId);
   const victim = getStack(next, targetId);
   const paid = `${effect.cost} point${effect.cost === 1 ? '' : 's'}`;
   if (effect.kind === 'trench') {
@@ -875,7 +904,6 @@ export function shell(state, shooterId, targetId) {
     loseMen(next, victim, 1);
     next.log.push(`${shooterId} shells ${targetId} (${paid}): -1 man, ${victim.men} left`);
   }
-  autoFinish(next);
   return next;
 }
 
@@ -897,6 +925,7 @@ export function attack(state, attackerId, defenderId, prepared = false) {
   a.acted = true;
   a.used.push(attackerId);
   attacker.fought = true;
+  markActor(next, attackerId);
 
   const hex = key(defender.col, defender.row);
   const stripped = !info.wins && (next.defense[hex] ?? 0) > trenchFloor(next, defender.col, defender.row);
@@ -964,7 +993,6 @@ function finishBattle(next, battle) {
     next.log.push(`${attacker.id} advances to (${attacker.col},${attacker.row}) and gains experience`);
   }
   updateTowns(next);
-  autoFinish(next);
 }
 
 function requirePending(state) {
@@ -995,15 +1023,14 @@ export function resolveRetreat(state, col, row) {
 export function legalMerges(state, id) {
   const stack = getStack(state, id);
   const a = activeFor(state, 'logistics', stack);
-  return a && a.mode === 'merge' && poolReady(a) ? poolOptions(state, 'merge', stack) : [];
+  return a && a.mode === 'merge' && poolReady(state) ? poolOptions(state, 'merge', stack) : [];
 }
 
-// Pays for one menu entry of the active pool card; the order ends when nothing more is affordable.
+// Pays for one menu entry of the banked points; what is left stays banked until the phase ends.
 function spend(next, cost) {
   const a = next.active;
   a.points -= cost;
   a.acted = true;
-  if (a.points < Math.min(...Object.values(a.menu))) finishActive(next);
 }
 
 // What a merge of `source` into `target` moves. The target takes all the men and gear it may (men up to the men cap,
@@ -1030,6 +1057,7 @@ export function mergeStacks(state, sourceId, targetId) {
   target.men += plan.men;
   target.gear += plan.gear;
   target.fought = true;
+  markActor(next, sourceId);
   target.halted = target.halted || source.halted;
   target.stalled = target.stalled || source.stalled;
   target.moved = Math.max(target.moved, source.moved);
@@ -1051,7 +1079,7 @@ export function mergeStacks(state, sourceId, targetId) {
 export function legalSplits(state, id) {
   const stack = getStack(state, id);
   const a = activeFor(state, 'logistics', stack);
-  return a && a.mode === 'split' && poolReady(a) ? poolOptions(state, 'split', stack) : [];
+  return a && a.mode === 'split' && poolReady(state) ? poolOptions(state, 'split', stack) : [];
 }
 
 export function splitStack(state, id, col, row) {
@@ -1065,6 +1093,7 @@ export function splitStack(state, id, col, row) {
   stack.men -= sent;
   stack.gear -= gearSent;
   stack.fought = true;
+  markActor(next, id);
   const newId = `${stack.owner}${++next.idCounters[stack.owner]}`;
   // The new stack has used its walk getting there.
   next.stacks.push({
@@ -1077,7 +1106,7 @@ export function splitStack(state, id, col, row) {
   return next;
 }
 
-// Free recruits at the start of each of a nation's turns: one, whatever the doctrine (`recruits` in cards.json).
+// Free recruits, one a turn whatever the doctrine (`recruits` in cards.json), arrive in the recruit phase.
 export function recruitsFor(state) {
   return state.recruitsPerTurn;
 }
@@ -1092,7 +1121,7 @@ function muster(state) {
 
 // Where the current player may muster one of its free recruits.
 export function recruitSites(state) {
-  if (state.over || state.pending || state.mobilization || !(state.recruits[state.current] > 0)) return [];
+  if (state.over || state.pending || state.mobilization || state.phase !== 'recruit' || !(state.recruits[state.current] > 0)) return [];
   return muster(state);
 }
 
@@ -1121,7 +1150,7 @@ export function placeRecruit(state, col, row) {
 // a home town (own, held, not ruined, in supply) that is below the men cap and was not reinforced this turn.
 export function orderRecruitSites(state) {
   const a = state.active;
-  if (!a || a.kind !== 'homefront' || a.mode !== 'recruit' || !poolReady(a) || state.pending || state.over) return [];
+  if (!a || a.kind !== 'homefront' || a.mode !== 'recruit' || !poolReady(state)) return [];
   const owner = state.current;
   const cap = stackCap(state, owner);
   const reinforce = state.towns.filter((t) => {
@@ -1150,9 +1179,11 @@ export function orderRecruit(state, col, row) {
 }
 
 // Pool menu entries that need no target: relief on the home front, which pulls the marker back toward the centre.
+// It is spent directly in the cards phase, so Home Front points left over wait for the recruit phase.
 export function applyPool(state, mode) {
   const a = state.active;
-  if (!a || a.kind !== 'homefront' || !(mode in a.menu) || TARGETED.has(mode) || a.points < a.menu[mode] || state.pending) {
+  if (!a || a.kind !== 'homefront' || !(mode in a.menu) || TARGETED.has(mode) || a.points < a.menu[mode] || state.pending
+    || state.phase !== modePhase(mode)) {
     throw new Error(`Cannot use ${mode} now`);
   }
   const next = structuredClone(state);
@@ -1182,6 +1213,7 @@ export function applyToStack(state, id) {
     }
     case 'motor':
       target.motor = 2;
+      markActor(next, id);
       next.log.push(`${id} is motorized: it walks twice`);
       break;
     case 'rally':
@@ -1200,7 +1232,7 @@ export function endTurn(state) {
   if (state.pending) throw new Error('Resolve the battle first');
   if (state.over) throw new Error('The game is over');
   const next = structuredClone(state);
-  if (next.active) cancelActive(next);
+  if (next.active) finishActive(next);
   draw(next, next.current, next.drawPerTurn);
   if (next.over) return next;
   const ender = next.current;
@@ -1214,6 +1246,8 @@ export function endTurn(state) {
   next.current = enemy;
   if (next.current === next.firstMover) next.turn += 1;
   next.played = 0;
+  next.phase = 'cards';
+  next.actors = [];
   // Surrounded stacks bleed at the start of each of their owner's turns: a gear chip first, then a man every turn.
   for (const stack of next.stacks.filter((s) => s.owner === next.current)) {
     if (!isCutOff(next, stack)) {
@@ -1241,9 +1275,8 @@ export function endTurn(state) {
       stack.reinforced = false;
     }
   }
-  next.recruits[ender] = 0;
-  next.recruits[next.current] = recruitsFor(next);
-  next.log.push(`Turn ${next.turn}: Player ${next.current} (${next.recruits[next.current]} recruits to muster)`);
+  next.recruits = { A: 0, B: 0 };
+  next.log.push(`Turn ${next.turn}: Player ${next.current}`);
   return next;
 }
 
@@ -1508,7 +1541,9 @@ function startWar(next) {
   next.turn = 1;
   next.played = 0;
   next.recruits = { A: 0, B: 0 };
-  next.recruits[caller] = recruitsFor(next);
+  next.phase = 'cards';
+  next.actors = [];
+  next.active = null;
   trimTrenches(next);
   updateTowns(next);
   next.log.push(`The war begins: Player ${caller} moves first`);

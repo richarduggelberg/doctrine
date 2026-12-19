@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  applyPool, applyToStack, attack, beginMobilization, cardIssue, stackCap, chooseMode, countryAt, createGame, discardCard, eligibleStacks, endOrder,
-  endTurn, featuresAt, fortification, frontOwners, improvise, improviseIssue, inBounds, inEnemyZoc, isCutOff, legalAttacks, legalMerges, legalMoves, legalPrepared, legalSplits,
+  applyPool, applyToStack, attack, beginMobilization, cardIssue, stackCap, chooseMode, countryAt, createGame as createRaw, discardCard, eligibleStacks, endOrder,
+  endPhase, actionLimit, endTurn, featuresAt, fortification, frontOwners, improvise, improviseIssue, inBounds, inEnemyZoc, isCutOff, legalAttacks, legalMerges, legalMoves, legalPrepared, legalSplits,
   mergeStacks, moveStack, cardValue, setIssue, playCard, resolveRetreat, retreatOptions, shell, shellCost,
   orderRecruit, orderRecruitSites, shellTargets, splitStack, placeRecruit, recruitSites, recruitsFor,
   stackAt, strength, terrainAt, terrainBonus, territoryOf, wallOf, deficit, isRuined, supplyScan, trenchFloor,
@@ -11,6 +11,8 @@ import {
 import { distance, neighbors } from '../js/hex.js';
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url)));
+// Tests start in the action phase so stacks can move at once; the phase tests go back to the cards phase themselves.
+const createGame = (...args) => ({ ...createRaw(...args), phase: 'action' });
 const map = read('../data/map.json');
 const config = read('../data/cards.json');
 // The tiny test maps have far-off capitals: a roomy supply range keeps their stacks supplied. Supply tests set their own.
@@ -30,15 +32,21 @@ function give(state, suit, rank) {
 }
 
 function play(state, suit, rank) {
-  const given = give(state, suit, rank);
-  return playCard(given, given.hands[given.current].at(-1).uid);
+  const given = give({ ...state, phase: 'cards', played: 0 }, suit, rank);
+  return endPhase(playCard(given, given.hands[given.current].at(-1).uid));
 }
 
 function playSet(state, suit, ...ranks) {
-  let given = state;
+  let given = { ...state, phase: 'cards', played: 0 };
   for (const rank of ranks) given = give(given, suit, rank);
   const hand = given.hands[given.current];
-  return playCard(given, ...hand.slice(-ranks.length).map((c) => c.uid));
+  return endPhase(playCard(given, ...hand.slice(-ranks.length).map((c) => c.uid)));
+}
+
+// A play made but left in the cards phase (Home Front relief is spent there).
+function deal(state, suit, rank) {
+  const given = give(cardsTurn({ ...state, played: 0 }), suit, rank);
+  return playCard(given, given.hands[given.current].at(-1).uid);
 }
 
 // Override suit counts in a player's doctrine.
@@ -65,6 +73,10 @@ function duel(a, b, terrain = {}) {
     config,
   );
 }
+
+// A new turn starts in the cards phase: skip on to the action phase.
+const toAction = (state) => (state.phase === 'cards' ? endPhase(state) : state);
+const cardsTurn = (state) => ({ ...state, phase: 'cards' });
 
 // Player A's weakest Offensive: a 2 with no doctrine is worth 1 point, just enough for one attack.
 const bare = (state) => play(setDoctrine(state, 'A', { aggressive: 0 }), 'S', 2);
@@ -160,19 +172,30 @@ test('same-suit cards played as a set add their points, plus 1 per card beyond t
   assert.equal(playSet(state, 'S', 11, 4).active.points, 10, 'a face counts for its value: 5 + 4, +1');
   const defence = playSet(endTurn(state), 'C', 2, 3).active;
   assert.deepEqual([defence.points, defence.values.limit], [9, 4], 'points add up; the trench limit follows doctrine');
-  const mixed = give(give(state, 'S', 2), 'C', 3);
+  const mixed = give(give({ ...state, phase: 'cards' }, 'S', 2), 'C', 3);
   const hand = mixed.hands.A;
   assert.match(setIssue(mixed, hand.slice(-2)), /same suit/);
   assert.throws(() => playCard(mixed, hand.at(-2).uid, hand.at(-1).uid));
 });
 
-test('an Offensive card needs a stack that can attack an adjacent enemy', () => {
-  const lone = give(duel(1, 1), 'S', 5);
-  assert.match(cardIssue(lone, lone.hands.A.at(-1)), /No stack/);
-  const apart = give(gapDuel(3, 3), 'S', 5);
-  assert.match(cardIssue(apart, apart.hands.A.at(-1)), /No stack/);
-  const ready = give(duel(3, 3), 'S', 5);
-  assert.equal(cardIssue(ready, ready.hands.A.at(-1)), null);
+test('one play a turn, in the cards phase: a card, a set or an improvisation, and the points are banked by suit', () => {
+  const start = { ...duel(3, 3), phase: 'cards' };
+  assert.equal(start.phase, 'cards');
+  const card = give(start, 'S', 5);
+  assert.equal(cardIssue(card, card.hands.A.at(-1)), null, 'a card can be played before any stack can use it');
+  const played = playCard(card, card.hands.A.at(-1).uid);
+  assert.deepEqual([played.played, played.phase, played.active.kind, played.active.points], [1, 'cards', 'attack', 4]);
+  const second = give(played, 'S', 6);
+  assert.match(cardIssue(second, second.hands.A.at(-1)), /Only one play/);
+  assert.throws(() => playCard(second, second.hands.A.at(-1).uid), /Only one play/);
+  const action = endPhase(played);
+  assert.equal(action.phase, 'action');
+  const late = give(action, 'S', 6);
+  assert.match(cardIssue(late, late.hands.A.at(-1)), /cards phase/, 'no cards in the action phase');
+  assert.equal(endPhase(endPhase(played)).active, null, 'the points banked for the action phase expire with it');
+  assert.equal(endPhase(endPhase(played)).discards.A.length, 1, 'the card is spent');
+  assert.equal(endTurn(played).played, 0, 'a new turn, a new play');
+  assert.equal(endTurn(played).phase, 'cards');
 });
 
 test('a stack walks 2 hexes per turn; entering an enemy zone is free but ends the walk', () => {
@@ -185,7 +208,7 @@ test('a stack walks 2 hexes per turn; entering an enemy zone is free but ends th
   assert.equal(state.stacks[0].halted, true);
   assert.deepEqual(legalMoves(state, 'A1'), [], 'halted in the zone');
   assert.equal(state.played, 0, 'moving costs no card');
-  state = endTurn(endTurn(state));
+  state = toAction(endTurn(endTurn(state)));
   assert.equal(state.stacks[0].halted, false);
   assert.ok(legalMoves(state, 'A1').length > 0, 'a new turn, a new walk');
 });
@@ -258,11 +281,11 @@ test('motorization lets a stack walk twice, each walk under the usual rules, and
   assert.equal(fresh.active.points, 2);
   assert.deepEqual(eligibleStacks(fresh), [], 'A1 is already motorized');
   assert.throws(() => applyToStack(fresh, 'A1'));
-  assert.throws(() => play(endOrder(fresh), 'S', 5), /No stack/, 'a motorized stack cannot attack');
-  const again = chooseMode(play(endOrder(fresh), 'D', 2), 'split');
+  assert.throws(() => attack(play(fresh, 'S', 5), 'A1', 'B1'), /Illegal/, 'a motorized stack cannot attack');
+  const again = chooseMode(play(fresh, 'D', 2), 'split');
   assert.deepEqual(legalSplits(again, 'A1'), [], 'nor split');
   assert.deepEqual(eligibleStacks(chooseMode(play(moveStack(wide(0), 'A1', 1, 2), 'D', 2), 'motor')), [], 'a stack that walked cannot be motorized');
-  assert.equal(endTurn(endTurn(fresh)).stacks[0].motor, 0, 'it lasts one turn');
+  assert.equal(toAction(endTurn(endTurn(fresh))).stacks[0].motor, 0, 'it lasts one turn');
 });
 
 test('entering a hex with terrain or trench chips ends a walk, but a motorized stack starts its second', () => {
@@ -298,17 +321,20 @@ test('a motorized stack that halts in an enemy zone starts a second walk that ca
   assert.ok(!inEnemyZoc(moveStack(halted, 'A1', first[0].col, first[0].row), 'A', first[0].col, first[0].row));
 });
 
-test('plays per turn are not capped: every card in hand can be played', () => {
-  let state = duel(3, 3);
-  for (let i = 0; i < 4; i++) state = give(state, 'S', 5);
-  state.played = 6;
-  assert.equal(cardIssue(state, state.hands.A.at(-1)), null);
+test('one play a turn: sets and improvisations are plays too, and the hand is the only limit', () => {
+  const start = { ...duel(3, 3), phase: 'cards' };
+  const big = playSet(start, 'S', 2, 3, 4, 5, 6, 7, 8);
+  assert.equal(big.active.points, 4 * 7 + 6, 'a set of seven: 4 each, +6 for the six cards beyond the first');
+  assert.equal(big.played, 1);
 });
 
-test('cancelling an unused order refunds the card and the play', () => {
-  const armed = play(duel(3, 3), 'S', 5);
-  assert.equal(armed.played, 1);
-  const cancelled = endOrder(armed);
+test('taking back a play refunds the card and the play, but only in the cards phase and before anything was spent', () => {
+  const armed = endPhase(play(duel(3, 3), 'S', 5));
+  assert.throws(() => endOrder(armed), /take back/);
+  const card = give({ ...duel(3, 3), phase: 'cards' }, 'S', 5);
+  const made = playCard(card, card.hands.A.at(-1).uid);
+  assert.equal(made.played, 1);
+  const cancelled = endOrder(made);
   assert.equal(cancelled.played, 0);
   assert.equal(cancelled.active, null);
   assert.ok(cancelled.hands.A.some((c) => c.rank === 5 && c.suit === 'aggressive'));
@@ -334,7 +360,7 @@ test('a failed assault is not allowed: the attacker grinds, both sides lose the 
   const defender = state.stacks.find((s) => s.id === 'B1');
   assert.deepEqual([defender.men, defender.gear, defender.col], [4, 0, 2]);
   assert.equal(state.stacks.find((s) => s.id === 'A1').col, 1);
-  assert.equal(state.active, null, 'the only stack has acted: the order ends');
+  assert.deepEqual(state.actors, ['A1'], 'the only stack that acted is counted');
 });
 
 test('an assault costs the attacker men and drives the defender out; the attacker gains gear only when it advances', () => {
@@ -476,15 +502,14 @@ test('a stack that fought cannot walk any more, and a stack that walked cannot f
   assert.deepEqual(legalMoves(done, 'A1'), []);
   // Walking up to the enemy uses the action: the stack cannot attack from there this turn.
   const walked = moveStack(gapDuel(6, 3), 'A1', 3, 2);
-  assert.throws(() => play(walked, 'S', 6), /No stack/);
+  assert.deepEqual(legalAttacks(play(walked, 'S', 6), 'A1'), []);
 });
 
 test('a failed attack grinds 1 for 1 and nobody moves; an assault costs only the attacker men', () => {
   assert.equal(bare(duel(4, 3)).active.points, 1, 'a 1-point order');
   const ground = attack(play(duel(4, 4), 'S', 6), 'A1', 'B1'); // a tie
   assert.deepEqual(ground.stacks.map((s) => s.men), [3, 3]);
-  assert.equal(ground.active, null, 'nobody is left to attack: the order ends');
-  assert.throws(() => play(duel(2, 1), 'S', 6), /No stack/, 'a lone man cannot be ground, and 2 men cannot pay for an assault');
+  assert.deepEqual(legalAttacks(play(duel(2, 1), 'S', 6), 'A1'), [], 'a lone man cannot be ground, and 2 men cannot pay for an assault');
   assert.deepEqual(legalAttacks(play(duel(2, 2), 'S', 6), 'A1').map((s) => s.id), ['B1'], 'but 2 men can be ground');
   assert.deepEqual(legalAttacks(play(duel(3, 2), 'S', 6), 'A1').map((s) => s.id), ['B1'], 'and a win is an assault');
   const strong = attack(play(duelWithReserve(5, 4), 'S', 6), 'A1', 'B1');
@@ -519,7 +544,7 @@ test('every attack costs 1 point; one stack attacks only once', () => {
   assert.equal(s.active.points, 2);
   const [out2] = retreatOptions(s);
   s = resolveRetreat(s, out2.col, out2.row);
-  assert.equal(s.active, null, 'every stack has attacked: the order ends');
+  assert.deepEqual(eligibleStacks(s), [], 'every stack has attacked');
 
   // A 1-point order pays for one attack only.
   const weak = play(setDoctrine(state, 'A', { aggressive: 0 }), 'S', 2);
@@ -535,8 +560,7 @@ test('Defence spends points on trench chips up to the doctrine limit per hex, or
   assert.equal(state.active.points, 2);
   const full = applyToStack(applyToStack(state, 'B1'), 'B1');
   assert.equal(full.defense['2,2'], 3, 'all points can be piled on one hex');
-  assert.equal(full.active, null, 'the order ends when the points are spent');
-  full.played = 0;
+  assert.deepEqual([full.active.points, full.active.kind], [0, 'defend'], 'the bank is empty');
   assert.deepEqual(eligibleStacks(chooseMode(play(full, 'C', 13), 'trench')), [], 'the hex is at the limit');
   const lowLevel = chooseMode(play(setDoctrine(duel(3, 3), 'A', { defensive: 0 }), 'C', 2), 'trench'); // limit 1
   lowLevel.defense['1,2'] = 1;
@@ -544,7 +568,7 @@ test('Defence spends points on trench chips up to the doctrine limit per hex, or
 });
 
 test('improvising: two same-suit cards make one rank-2 order of any suit', () => {
-  const given = give(give(duel(3, 3), 'C', 13), 'C', 9);
+  const given = give(give(cardsTurn(duel(3, 3)), 'C', 13), 'C', 9);
   const [k, nine] = given.hands.A.slice(-2);
   const spy = improvise(given, k.uid, nine.uid, 'aggressive');
   assert.equal(spy.played, 1, 'one play');
@@ -559,17 +583,17 @@ test('improvising: two same-suit cards make one rank-2 order of any suit', () =>
 });
 
 test('improvising follows the usual rules', () => {
-  const mixed = give(give(duel(3, 3), 'C', 5), 'S', 6);
+  const mixed = give(give(cardsTurn(duel(3, 3)), 'C', 5), 'S', 6);
   const [x, y] = mixed.hands.A.slice(-2);
   assert.match(improviseIssue(mixed, x, y, 'aggressive'), /same suit/);
   assert.throws(() => improvise(mixed, x.uid, y.uid, 'aggressive'));
-  const pair = give(give(duel(4, 3), 'C', 5), 'C', 6);
+  const pair = give(give(cardsTurn(duel(4, 3)), 'C', 5), 'C', 6);
   const [p, q] = pair.hands.A.slice(-2);
   assert.match(improviseIssue(pair, p, p, 'aggressive'), /different/);
-  const noTarget = structuredClone(pair);
-  noTarget.stacks[0].col = 0; // out of reach of every enemy stack
-  assert.match(improviseIssue(noTarget, p, q, 'aggressive'), /No stack/);
-  assert.equal(improviseIssue(noTarget, p, q, 'defensive'), null);
+  assert.match(improviseIssue(endPhase(pair), p, q, 'aggressive'), /cards phase/);
+  const withCard = give(pair, 'S', 4);
+  const spent = playCard(withCard, withCard.hands.A.at(-1).uid);
+  assert.match(improviseIssue(spent, p, q, 'aggressive'), /Only one play/);
   // The doctrine shift of the chosen suit applies: Player A's level-3 offensive lifts a rank 2 by three points.
   const strong = improvise(pair, p.uid, q.uid, 'aggressive');
   const weak = improvise(setDoctrine(pair, 'A', { aggressive: 0 }), p.uid, q.uid, 'aggressive');
@@ -639,28 +663,32 @@ test('Logistics: merge and split cost 1 point each, rally 2; level sets the pool
 
   const rallied = applyToStack(chooseMode(play(base, 'D', 11), 'rally'), 'A1');
   assert.equal(rallied.stacks[0].gear, 1);
-  assert.equal(rallied.active, null, 'rally costs the whole 2-point pool');
+  assert.equal(rallied.active.points, 0, 'rally costs the whole 2-point pool');
   assert.throws(() => chooseMode(play(base, 'D', 2), 'rally'));
 });
 
-test('Home Front: relief and recruits scale with doctrine', () => {
+test('Home Front: relief is spent at once in the cards phase, and scales with doctrine', () => {
   const state = setDoctrine(endTurn(duel(3, 3)), 'B', { willingness: 0 }); // Player B: no doctrine: an Ace is 3 points
   state.marker = -3; // B is 3 behind
-  const front = applyPool(play(state, 'H', 14), 'relief');
+  const front = applyPool(deal(state, 'H', 14), 'relief');
   assert.equal(deficit(front, 'B'), 2);
-  assert.equal(front.active, null, 'relief costs all 3 points, so the order closes');
+  assert.equal(front.active.points, 0, 'relief costs all 3 points');
+  assert.throws(() => applyPool(endPhase(deal(state, 'H', 14)), 'relief'), /Cannot use/, 'not in the action phase');
+  assert.throws(() => endOrder(front), /take back/, 'a spent play cannot be taken back');
   const level = structuredClone(state);
   level.marker = 0;
-  assert.equal(deficit(applyPool(play(level, 'H', 14), 'relief'), 'B'), 0, 'relief never pushes the marker past the centre');
+  assert.equal(deficit(applyPool(deal(level, 'H', 14), 'relief'), 'B'), 0, 'relief never pushes the marker past the centre');
   const ahead = structuredClone(state);
   ahead.marker = 5; // A is behind, B ahead
-  assert.equal(applyPool(play(ahead, 'H', 14), 'relief').marker, 5, 'a nation that is ahead gains nothing from relief');
-  assert.equal(play(setDoctrine(state, 'B', { willingness: 2 }), 'H', 14).active.points, 5, 'an Ace with level 2 is 5 points');
+  assert.equal(applyPool(deal(ahead, 'H', 14), 'relief').marker, 5, 'a nation that is ahead gains nothing from relief');
+  assert.equal(deal(setDoctrine(state, 'B', { willingness: 2 }), 'H', 14).active.points, 5, 'an Ace with level 2 is 5 points');
 });
 
 test('the Home Front recruit order raises a new stack on an empty home town, or adds a man to a stack on one', () => {
   const state = setDoctrine(muster(), 'A', { willingness: 1 }); // an Ace is 4 points
-  const armed = chooseMode(play(state, 'H', 14), 'recruit');
+  const armed = endPhase(endPhase(deal(state, 'H', 14)));
+  assert.equal(armed.phase, 'recruit');
+  assert.equal(armed.active.mode, 'recruit', 'the recruit phase picks recruiting');
   assert.deepEqual(eligibleStacks(armed), [], 'no stack is targeted');
   assert.deepEqual(orderRecruitSites(armed).map((h) => h.name), ['Alpha', 'Beta', 'Gamma'], 'empty home towns, and the town the stack holds');
   assert.throws(() => orderRecruit(armed, 6, 2), /Cannot recruit/, 'enemy town');
@@ -670,7 +698,8 @@ test('the Home Front recruit order raises a new stack on an empty home town, or 
   assert.equal(raised.stacks.find((s) => s.id === 'A1').men, 3, 'a new stack leaves the old one alone');
   assert.equal(raised.active.points, 2, 'it costs 2 points');
   assert.equal(raised.recruits.A, 1, 'the free recruit is separate');
-  assert.deepEqual(orderRecruitSites(play(state, 'H', 14)), [], 'only once recruit is chosen');
+  assert.deepEqual(orderRecruitSites(endPhase(deal(state, 'H', 14))), [], 'not before the recruit phase');
+  assert.deepEqual(orderRecruitSites(deal(state, 'H', 14)), []);
 
   const joined = orderRecruit(armed, 2, 3);
   assert.equal(joined.stacks.find((s) => s.id === 'A1').men, 4, 'the recruit joins the stack on the town');
@@ -689,7 +718,7 @@ test('the Home Front recruit order raises a new stack on an empty home town, or 
   assert.ok(!orderRecruitSites(field).some((h) => h.col === 3 && h.row === 3), 'a stack off the towns takes none');
 
   const next = endTurn(endTurn(joined));
-  const again = chooseMode(play(next, 'H', 14), 'recruit');
+  const again = endPhase(endPhase(deal(next, 'H', 14)));
   assert.ok(orderRecruitSites(again).some((h) => h.col === 2 && h.row === 3), 'the stack can be reinforced again next turn');
 });
 
@@ -816,7 +845,7 @@ test('bloodletting: an assault always costs the attacker 2 men whatever the grou
 test('an attacker needs more men than the attack costs, so it cannot destroy itself', () => {
   const thin = duel(2, 1);
   thin.stacks[0].gear = 2;
-  assert.throws(() => bare(thin), /No stack/, '4 against 1 would win, but it costs 2 men of 2');
+  assert.deepEqual(legalAttacks(bare(thin), 'A1'), [], '4 against 1 would win, but it costs 2 men of 2');
   const ok = duel(3, 1);
   const won = attack(bare(ok), 'A1', 'B1');
   assert.equal(won.stacks[0].men, 1, 'it survives with its last man');
@@ -864,7 +893,7 @@ test('a shell costs 2 points and lands one hit: a trench chip first, then a man,
   assert.equal(shellCost(state, state.stacks.find((s) => s.id === 'B1')), 2);
   state = shell(state, 'A2', 'B1');
   assert.deepEqual([men(state, 'B1'), state.defense['2,2'] ?? 0, state.casualties.B], [4, 0, 0]);
-  assert.equal(state.active, null, 'the points are spent, so the order ends');
+  assert.equal(state.active.points, 0, 'the points are spent');
 
   // A bare hex goes straight to men, for the same 2 points, down to a lone man that only an assault can remove.
   let bareHex = shell(pairOf(5, 3), 'A1', 'B1');
@@ -1065,12 +1094,12 @@ test('a town starts with its home nation; the enemy takes it by standing on it, 
   assert.equal(wallOf(taken, 'A'), config.surrender.margin);
   assert.ok(taken.log.some((l) => l.includes('Testville is ruined')));
 
-  const gone = moveStack(endTurn(endTurn(taken)), 'A1', 1, 2);
+  const gone = moveStack(toAction(endTurn(endTurn(taken))), 'A1', 1, 2);
   assert.equal(gone.towns[0].holder, 'B', 'a town reverts to its home nation as soon as the occupying stack leaves');
   assert.equal(isRuined(gone, 2, 2), true, 'but it stays ruined');
   assert.equal(gone.defense['2,2'], 1, 'and the ruin chip stays on the empty hex');
   assert.equal(wallOf(gone, 'B'), wallOf(taken, 'B'));
-  const retaken = moveStack(endTurn(endTurn(gone)), 'A1', 2, 2);
+  const retaken = moveStack(toAction(endTurn(endTurn(gone))), 'A1', 2, 2);
   assert.equal(wallOf(retaken, 'B'), wallOf(taken, 'B'), 'taking it again moves nothing');
 
   const big = moveStack(townGame('big', { '2,2': 'bigcity' }), 'A1', 2, 2);
@@ -1254,17 +1283,21 @@ function muster() {
   );
 }
 
-test('every nation musters 1 recruit per turn, whatever its doctrine', () => {
+test('every nation musters 1 recruit per turn, whatever its doctrine, in the recruit phase', () => {
   const state = muster();
   const counts = [0, 1, 2, 3].map((level) => recruitsFor(setDoctrine(state, 'A', { willingness: level }), 'A'));
   assert.deepEqual(counts, [1, 1, 1, 1]);
-  assert.equal(state.recruits.A, 1, 'the first player starts with its recruits');
-  assert.equal(state.recruits.B, 0);
-  assert.equal(endTurn(state).recruits.B, 1, 'B has Willingness 2 in the test doctrines, and still gets 1');
+  assert.equal(state.recruits.A, 0, 'none before the recruit phase');
+  assert.deepEqual(recruitSites(state), [], 'not in the action phase');
+  assert.equal(endPhase(state).recruits.A, 1, 'the recruit phase brings them');
+  assert.equal(endTurn(endPhase(state)).recruits.A, 0, 'and unplaced ones are lost at the end of the turn');
+  const b = endPhase(toAction(endTurn(state)));
+  assert.equal(b.current, 'B');
+  assert.equal(b.recruits.B, 1, 'B has Willingness 2 in the test doctrines, and still gets 1');
 });
 
 test('recruits muster as 1-man stacks in empty home towns, and unplaced ones are lost', () => {
-  const state = muster();
+  const state = endPhase(muster());
   assert.deepEqual(recruitSites(state).map((h) => h.name), ['Alpha', 'Beta'], 'not the occupied or the enemy town');
   assert.throws(() => placeRecruit(state, 2, 3), /Cannot muster/);
   assert.throws(() => placeRecruit(state, 6, 2), /Cannot muster/);
@@ -1285,15 +1318,65 @@ test('recruits muster as 1-man stacks in empty home towns, and unplaced ones are
   assert.deepEqual(recruitSites(ruined).map((h) => h.name), ['Beta'], 'a ruined town cannot take recruits');
 
   const later = endTurn(endTurn(state));
-  assert.equal(later.recruits.A, 1, 'unplaced recruits do not pile up');
+  assert.equal(later.recruits.A, 0, 'unplaced recruits do not pile up');
   assert.equal(later.stacks.length, 2);
 });
 
 test('no recruits are mustered where the new stack would be surrounded', () => {
-  const state = surrounded(0);
+  const state = endPhase(surrounded(0));
   state.towns = [{ name: 'Trapped', col: 1, row: 4, size: 'town', home: 'A', holder: 'A' }];
   assert.equal(state.recruits.A, 1);
   assert.deepEqual(recruitSites(state), []);
   state.stacks = state.stacks.filter((s) => s.owner === 'A');
   assert.equal(recruitSites(state).length, 1, 'with the wall gone the town is fine');
+});
+
+test('only Logistics level + 3 different stacks may act in a turn; a stack that already acted may go on', () => {
+  const lanes = createGame(
+    {
+      cols: 9,
+      rows: 8,
+      terrain: {},
+      capitals: { A: { col: 0, row: 0 }, B: { col: 8, row: 7 } },
+      stacks: [
+        ...[0, 1, 2, 3, 4, 5].map((row) => ({ owner: 'A', col: 1, row, men: 3 })),
+        { owner: 'B', col: 8, row: 0, men: 3 },
+      ],
+    },
+    config,
+  );
+  assert.equal(actionLimit(lanes, 'A'), 5, 'Logistics 2 + 3');
+  assert.equal(actionLimit(setDoctrine(lanes, 'A', { reorganizational: 0 }), 'A'), 3);
+  let state = lanes;
+  for (const id of ['A1', 'A2', 'A3', 'A4', 'A5']) {
+    const [step] = legalMoves(state, id);
+    state = moveStack(state, id, step.col, step.row);
+  }
+  assert.deepEqual(legalMoves(state, 'A6'), [], 'the sixth stack may not walk');
+  assert.throws(() => moveStack(state, 'A6', 2, 5));
+  assert.deepEqual(legalSplits(chooseMode(play(state, 'D', 8), 'split'), 'A6'), [], 'nor may it split');
+  assert.equal(endTurn(endTurn(state)).actors.length, 0, 'the count resets each turn');
+});
+
+test('a turn runs cards, action, recruit; a standard recruit arrives only in the last phase', () => {
+  let state = createRaw(map, config, 1);
+  state = { ...state, mobilization: null, stacks: [], phase: 'cards', played: 0 };
+  state = endPhase(state);
+  assert.equal(state.phase, 'action');
+  assert.throws(() => playCard(state, state.hands[state.current][0].uid), /cards phase/i);
+  assert.equal(state.recruits[state.current], 0);
+  state = endPhase(state);
+  assert.equal(state.phase, 'recruit');
+  assert.equal(state.recruits[state.current], 1);
+  const next = endPhase(state);
+  assert.deepEqual([next.phase, next.current, next.actors.length, next.played], ['cards', 'B', 0, 0]);
+});
+
+test('each turn draws one card', () => {
+  const state = createRaw(map, config, 1);
+  const open = { ...state, mobilization: null, phase: 'recruit' };
+  const handBefore = open.hands.A.length;
+  const next = endTurn(open);
+  assert.equal(next.current, 'B');
+  assert.equal(next.hands.A.length, handBefore + 1, 'the player who ends the turn draws one');
 });
