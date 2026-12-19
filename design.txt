@@ -829,9 +829,8 @@ M10 - PLAYING CARDS, TIERS, LONGER WALKS (supersedes M3 deck, M9 items 2, 3, 7,
      defender who holds or repels an attack gains nothing; the attacker gains
      a gear chip only when it displaces an enemy stack, i.e. it takes the hex
      because the defender retreated or was destroyed. Other sources: rally,
-     merge (gear adds) and split (gear halves). A stack can never have
-     more gear than men: gain and rally stop at that cap, and gear that no
-     longer fits is lost along with the men.
+     merge (gear adds) and split (gear halves). [Superseded by M25/M30: a
+     stack's gear is limited by the Logistics level alone, not by its men.]
   9. SURRENDER: the surrender cards are gone with the jokers. Instead, at the
       end of each player's own turn the nation breaks if its public exhaustion
       meter has reached the fixed limit (superseded by item 15).
@@ -1358,7 +1357,7 @@ M24. MOBILIZATION: PLACING THE ARMIES (BUILT, not playtested)
      player move that many stacks to any hex of the zone: first the player who
      did not call, then the caller.
   9. OFFENSIVE - GEAR. Last of all, each Offensive level gives +1 gear chip,
-     placed on any own stack (gear never above men, as in rally).
+     placed on any own stack (up to the gear cap, whatever its men).
   Doctrine summary: Offensive = tall stacks and last gear, Defensive = forts,
   Logistics = last placement and late moves, Willingness = more men on towns.
   The 6-card budget (M5) stops a nation from maxing all four.
@@ -1375,8 +1374,9 @@ M25. DOCTRINE LIMITS FOR THE WHOLE GAME (BUILT)
   1. MEN PER STACK: 4 + Offensive level (stackCap in engine.js), also after
      mobilization. A merge that would pass the cap is refused. Stacks already
      above it stay, but cannot take more men.
-  2. GEAR PER STACK: Logistics level + 1 (gearCap), and still never above the
-     stack's men. It binds rally, the gear won by an assault, the Offensive
+  2. GEAR PER STACK: Logistics level + 1 (gearCap), set by doctrine alone;
+     since M30 the men of the stack no longer limit it. It binds rally, the
+     gear won by an assault, the Offensive
      gear of mobilization and merging (since M29 a merge over the cap moves
      what fits and leaves the rest behind).
   3. TRENCH CHIPS PER HEX: Defensive level + 1 (trenchCap), forts excluded.
@@ -1431,7 +1431,14 @@ M29. RECRUITS JOIN STACKS; PARTIAL MERGES (BUILT)
   2. A merge whose gear would pass the gear cap is no longer refused:
      mergePlan in engine.js moves all the men and the gear that fits (up to
      the cap) into the target; the gear beyond the cap stays in the old stack
-     with the men needed to carry it, at least 1 [CALL: more than 1 man when
-     the leftover gear is 2+, so gear never exceeds men]. Both stacks have
+     with 1 man. Both stacks have
      acted. The merge is refused if the old stack cannot spare a man or the
      target would pass the men cap.
+
+M30. GEAR AND TRENCHES ARE LIMITED BY DOCTRINE ALONE (BUILT)
+  Gear per stack is Logistics level + 1 and trench chips per hex Defensive
+  level + 1; nothing else limits them. The old rule "gear never above men"
+  is gone: losing men sheds no gear, rally and the assault/mobilization gear
+  stop only at the cap, and a merge that leaves gear behind leaves exactly 1
+  man with all of it (M29 item 2 no longer adds men to carry it). Trenches
+  never depended on men; the empty-hex trim (1 chip) is unchanged.

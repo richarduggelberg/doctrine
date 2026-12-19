@@ -354,27 +354,27 @@ test('an assault costs the attacker men and drives the defender out; the attacke
   assert.equal(state.casualties.A + state.casualties.B, 3);
 });
 
-test('experience never exceeds men: it is capped when gained and shed when men are lost', () => {
-  // Attacker left with 1 man after paying 2: the experience it gains is capped at that man.
+test('gear is limited by doctrine alone, not by the men carrying it', () => {
+  // Attacker left with 1 man after paying 2: it still gains the experience of the hex it takes.
   let won = fight(3, 1);
   assert.equal(won.stacks[0].men, 1);
   const [exit] = retreatOptions(won);
   won = resolveRetreat(won, exit.col, exit.row);
   assert.deepEqual([won.stacks[0].men, won.stacks[0].gear], [1, 1]);
 
-  // Losing men sheds the experience that no longer fits.
+  // Losing men sheds no gear.
   const geared = bare(duel(4, 3));
-  geared.stacks[0].gear = 4;
+  geared.stacks[0].gear = 3;
   const after = attack(geared, 'A1', 'B1').stacks.find((s) => s.id === 'A1');
   assert.equal(after.men, 2);
-  assert.equal(after.gear, 2);
+  assert.equal(after.gear, 3);
 
-  // Rally cannot lift gear above men.
+  // Rally lifts gear to the Logistics cap (level 2: 3) whatever the men.
   const full = duel(2, 2);
-  full.stacks[0].gear = 2;
+  full.stacks[0].gear = 3;
   assert.throws(() => applyToStack(chooseMode(play(full, 'D', 14), 'rally'), 'A1'));
-  full.stacks[0].gear = 1;
-  assert.equal(applyToStack(chooseMode(play(full, 'D', 14), 'rally'), 'A1').stacks[0].gear, 2);
+  full.stacks[0].gear = 2;
+  assert.equal(applyToStack(chooseMode(play(full, 'D', 14), 'rally'), 'A1').stacks[0].gear, 3);
 });
 
 test('a retreat costs gear before men', () => {
@@ -712,13 +712,13 @@ test('limits hold all game: men per stack, gear per stack, trench chips per hex'
   assert.deepEqual([a1.men, a1.gear, a9.men, a9.gear], [6, 3, 1, 1], 'the gear over the cap stays with one man');
   assert.equal(a9.fought, true, 'the old stack has acted too');
   assert.equal(partial.casualties.A, 0);
-  // With 3 spare gear the old stack keeps 3 men to carry it.
-  const heavy = base(4, 5);
+  // Several spare gear still stay with the single man: gear is limited by doctrine, not by men.
+  const heavy = base(3, 5);
   heavy.stacks[0].gear = 3;
   heavy.stacks[2].gear = 3;
   const split = mergeStacks(merge(heavy), 'A9', 'A1');
   const [h1, h9] = ['A1', 'A9'].map((id) => split.stacks.find((s) => s.id === id));
-  assert.deepEqual([h1.men, h1.gear, h9.men, h9.gear], [6, 3, 3, 3], 'gear never exceeds the men that carry it');
+  assert.deepEqual([h1.men, h1.gear, h9.men, h9.gear], [7, 3, 1, 3], 'one man stays with all the gear');
   // A stack of one man cannot send men and keep its gear.
   const lone = base(4, 1);
   lone.stacks[0].gear = 3;

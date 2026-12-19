@@ -30,8 +30,8 @@ export function doctrineLevel(state, owner, suit) {
   return Math.min(state.maxLevel, state.doctrine[owner].cards[suit] ?? 0);
 }
 
-// Limits that hold for the whole game, all set by doctrine: men in a stack (base + Offensive level), gear in a stack
-// (Logistics level + 1, and never more than its men) and trench chips on a hex (Defensive level + 1).
+// Limits that hold for the whole game, all set by doctrine alone: men in a stack (base + Offensive level), gear in a
+// stack (Logistics level + 1) and trench chips on a hex (Defensive level + 1).
 export function stackCap(state, owner) {
   return state.mobilizationRules.baseStack + doctrineLevel(state, owner, 'aggressive');
 }
@@ -42,7 +42,7 @@ export function trenchCap(state, owner) {
   return doctrineLevel(state, owner, 'defensive') + 1;
 }
 // Whether a stack can take one more gear chip.
-const canTakeGear = (state, stack) => stack.gear < Math.min(stack.men, gearCap(state, stack.owner));
+const canTakeGear = (state, stack) => stack.gear < gearCap(state, stack.owner);
 
 // Ordinary playing cards: rank 2-10, J 11, Q 12, K 13, Ace 14 (high). Each suit has a fixed function.
 export const rankLabel = (rank) => ({ 11: 'J', 12: 'Q', 13: 'K', 14: 'A' })[rank] ?? String(rank);
@@ -829,8 +829,6 @@ export function legalPrepared(state, id) {
 function loseMen(state, stack, count) {
   const lost = Math.min(count, stack.men);
   stack.men -= lost;
-  // Experience cannot exceed the men who carry it.
-  stack.gear = Math.min(stack.gear, stack.men);
   state.casualties[stack.owner] += lost;
   pushMarker(state, stack.owner, lost * state.surrender.manPush);
   return lost;
@@ -1009,13 +1007,13 @@ function spend(next, cost) {
 }
 
 // What a merge of `source` into `target` moves. The target takes all the men and gear it may (men up to the men cap,
-// gear up to the gear cap); gear beyond the cap stays behind in the source, with the men needed to carry it (at least
-// one man). Null when nothing could move: the men would pass the cap or the source cannot spare a man.
+// gear up to the gear cap); gear beyond the cap stays behind in the source with one man. Null when nothing could
+// move: the men would pass the cap or the source has no man to spare.
 function mergePlan(state, source, target) {
   const room = gearCap(state, source.owner) - target.gear;
   const gear = Math.max(0, Math.min(source.gear, room));
   const kept = source.gear - gear;
-  const left = kept > 0 ? Math.max(1, kept) : 0;
+  const left = kept > 0 ? 1 : 0;
   const men = source.men - left;
   if (men < 1 || target.men + men > stackCap(state, source.owner)) return null;
   return { men, gear, left, kept };
@@ -1549,7 +1547,7 @@ export function lateMove(state, id, col, row) {
   return next;
 }
 
-// Own stacks that can still take a gear chip (gear never exceeds men).
+// Own stacks that can still take a gear chip.
 export function gearTargets(state) {
   const m = state.mobilization;
   if (!m || m.phase !== 'gear' || m.left.gear <= 0) return [];
