@@ -43,16 +43,16 @@ const INSTRUCTIONS = {
   defend: 'Choose what to spend points on.',
   'logistics:motor': 'Click a highlighted stack to motorize it: it walks twice this turn (the walking rules apply to each walk). This is its action, so it cannot fight.',
   'logistics:rally': 'Click a highlighted stack to give it 1 gear.',
-  'logistics:merge': 'Select a highlighted stack, then a green-dashed adjacent friendly stack to merge into.',
+  'logistics:merge': 'Select a highlighted stack, then a green-dashed adjacent friendly stack to merge into. Gear beyond the gear cap stays behind in the old stack, with the men to carry it (at least one).',
   'logistics:split': 'Select a highlighted stack, then an empty adjacent hex to send half of it there.',
   logistics: 'Choose what to spend points on.',
-  'homefront:recruit': 'Click a highlighted empty home town to raise a new 1-man stack there.',
+  'homefront:recruit': 'Click a highlighted empty home town to raise a new 1-man stack there, or a home town with your stack on it (below the men cap, once per stack per turn) to add a man to it.',
   homefront: 'Choose what to spend points on.',
 };
 
 const MODE_LABELS = {
   trench: 'Trench', motor: 'Motorize', rally: 'Rally +1 gear', merge: 'Merge', split: 'Split',
-  relief: 'Relief', recruit: 'Recruit (new stack)',
+  relief: 'Relief', recruit: 'Recruit',
 };
 
 let map;

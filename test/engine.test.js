@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  applyPool, applyToStack, attack, beginMobilization, cardIssue, chooseMode, countryAt, createGame, discardCard, eligibleStacks, endOrder,
+  applyPool, applyToStack, attack, beginMobilization, cardIssue, stackCap, chooseMode, countryAt, createGame, discardCard, eligibleStacks, endOrder,
   endTurn, featuresAt, fortification, frontOwners, improvise, improviseIssue, inBounds, inEnemyZoc, isCutOff, legalAttacks, legalMerges, legalMoves, legalPrepared, legalSplits,
   mergeStacks, moveStack, cardValue, setIssue, playCard, resolveRetreat, retreatOptions, shell, shellCost,
   orderRecruit, orderRecruitSites, shellTargets, splitStack, placeRecruit, recruitSites, recruitsFor,
@@ -658,20 +658,39 @@ test('Home Front: relief and recruits scale with doctrine', () => {
   assert.equal(play(setDoctrine(state, 'B', { willingness: 2 }), 'H', 14).active.points, 5, 'an Ace with level 2 is 5 points');
 });
 
-test('the Home Front recruit order raises a new 1-man stack on an empty home town', () => {
+test('the Home Front recruit order raises a new stack on an empty home town, or adds a man to a stack on one', () => {
   const state = setDoctrine(muster(), 'A', { willingness: 1 }); // an Ace is 4 points
   const armed = chooseMode(play(state, 'H', 14), 'recruit');
   assert.deepEqual(eligibleStacks(armed), [], 'no stack is targeted');
-  assert.deepEqual(orderRecruitSites(armed).map((h) => h.name), ['Alpha', 'Beta'], 'empty home towns only');
-  assert.throws(() => orderRecruit(armed, 2, 3), /Cannot recruit/, 'occupied');
+  assert.deepEqual(orderRecruitSites(armed).map((h) => h.name), ['Alpha', 'Beta', 'Gamma'], 'empty home towns, and the town the stack holds');
   assert.throws(() => orderRecruit(armed, 6, 2), /Cannot recruit/, 'enemy town');
   const raised = orderRecruit(armed, 1, 1);
   const fresh = stackAt(raised, 1, 1);
   assert.deepEqual([fresh.owner, fresh.men, fresh.gear], ['A', 1, 0]);
-  assert.equal(raised.stacks.find((s) => s.id === 'A1').men, 3, 'no man is added to an existing stack');
+  assert.equal(raised.stacks.find((s) => s.id === 'A1').men, 3, 'a new stack leaves the old one alone');
   assert.equal(raised.active.points, 2, 'it costs 2 points');
   assert.equal(raised.recruits.A, 1, 'the free recruit is separate');
   assert.deepEqual(orderRecruitSites(play(state, 'H', 14)), [], 'only once recruit is chosen');
+
+  const joined = orderRecruit(armed, 2, 3);
+  assert.equal(joined.stacks.find((s) => s.id === 'A1').men, 4, 'the recruit joins the stack on the town');
+  assert.equal(joined.stacks.length, armed.stacks.length, 'no new stack');
+  assert.ok(!orderRecruitSites(joined).some((h) => h.col === 2 && h.row === 3), 'one recruit per stack');
+  assert.ok(orderRecruitSites(joined).some((h) => h.name === 'Alpha'), 'empty towns are still open');
+
+  const full = structuredClone(armed);
+  full.stacks.find((s) => s.id === 'A1').men = stackCap(full, 'A');
+  assert.ok(!orderRecruitSites(full).some((h) => h.name === 'Gamma'), 'a full stack takes no recruit');
+  const ruined = structuredClone(armed);
+  ruined.ruined['2,3'] = true;
+  assert.ok(!orderRecruitSites(ruined).some((h) => h.name === 'Gamma'), 'a ruined town takes none');
+  const field = structuredClone(armed);
+  field.stacks.find((s) => s.id === 'A1').col = 3;
+  assert.ok(!orderRecruitSites(field).some((h) => h.col === 3 && h.row === 3), 'a stack off the towns takes none');
+
+  const next = endTurn(endTurn(joined));
+  const again = chooseMode(play(next, 'H', 14), 'recruit');
+  assert.ok(orderRecruitSites(again).some((h) => h.col === 2 && h.row === 3), 'the stack can be reinforced again next turn');
 });
 
 test('limits hold all game: men per stack, gear per stack, trench chips per hex', () => {
@@ -687,7 +706,24 @@ test('limits hold all game: men per stack, gear per stack, trench chips per hex'
   const geared = base(4, 3);
   geared.stacks[0].gear = 2;
   geared.stacks[2].gear = 2;
-  assert.deepEqual(legalMerges(merge(geared), 'A9'), [], '4 gear is over the cap');
+  // Gear cap 3: A1 takes 1 of A9's 2 gear; A9 stays behind with 1 man and the other gear. 4 + 2 men move.
+  const partial = mergeStacks(merge(geared), 'A9', 'A1');
+  const [a1, a9] = ['A1', 'A9'].map((id) => partial.stacks.find((s) => s.id === id));
+  assert.deepEqual([a1.men, a1.gear, a9.men, a9.gear], [6, 3, 1, 1], 'the gear over the cap stays with one man');
+  assert.equal(a9.fought, true, 'the old stack has acted too');
+  assert.equal(partial.casualties.A, 0);
+  // With 3 spare gear the old stack keeps 3 men to carry it.
+  const heavy = base(4, 5);
+  heavy.stacks[0].gear = 3;
+  heavy.stacks[2].gear = 3;
+  const split = mergeStacks(merge(heavy), 'A9', 'A1');
+  const [h1, h9] = ['A1', 'A9'].map((id) => split.stacks.find((s) => s.id === id));
+  assert.deepEqual([h1.men, h1.gear, h9.men, h9.gear], [6, 3, 3, 3], 'gear never exceeds the men that carry it');
+  // A stack of one man cannot send men and keep its gear.
+  const lone = base(4, 1);
+  lone.stacks[0].gear = 3;
+  lone.stacks[2].gear = 1;
+  assert.deepEqual(legalMerges(merge(lone), 'A9'), []);
 
   const rally = (gear, level) => {
     const s = setDoctrine(duel(7, 3), 'A', { reorganizational: level });

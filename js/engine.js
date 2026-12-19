@@ -666,8 +666,7 @@ function poolOptions(state, mode, stack) {
     case 'motor': return canAct(stack) ? [stack] : [];
         case 'rally': return canTakeGear(state, stack) ? [stack] : [];
         case 'merge': return canAct(stack)
-          ? adjacentStacks(state, stack, true).filter((t) => stack.men + t.men <= stackCap(state, stack.owner)
-            && stack.gear + t.gear <= gearCap(state, stack.owner))
+          ? adjacentStacks(state, stack, true).filter((t) => mergePlan(state, stack, t))
           : [];
     case 'split': return stack.men >= 2 && canAct(stack) ? freeNeighbors(state, stack) : [];
     default: return [];
@@ -1009,6 +1008,19 @@ function spend(next, cost) {
   if (a.points < Math.min(...Object.values(a.menu))) finishActive(next);
 }
 
+// What a merge of `source` into `target` moves. The target takes all the men and gear it may (men up to the men cap,
+// gear up to the gear cap); gear beyond the cap stays behind in the source, with the men needed to carry it (at least
+// one man). Null when nothing could move: the men would pass the cap or the source cannot spare a man.
+function mergePlan(state, source, target) {
+  const room = gearCap(state, source.owner) - target.gear;
+  const gear = Math.max(0, Math.min(source.gear, room));
+  const kept = source.gear - gear;
+  const left = kept > 0 ? Math.max(1, kept) : 0;
+  const men = source.men - left;
+  if (men < 1 || target.men + men > stackCap(state, source.owner)) return null;
+  return { men, gear, left, kept };
+}
+
 export function mergeStacks(state, sourceId, targetId) {
   if (!legalMerges(state, sourceId).some((s) => s.id === targetId)) {
     throw new Error(`Illegal merge ${sourceId} -> ${targetId}`);
@@ -1016,15 +1028,24 @@ export function mergeStacks(state, sourceId, targetId) {
   const next = structuredClone(state);
   const source = getStack(next, sourceId);
   const target = getStack(next, targetId);
-  target.men += source.men;
-  target.gear += source.gear;
+  const plan = mergePlan(next, source, target);
+  target.men += plan.men;
+  target.gear += plan.gear;
   target.fought = true;
   target.halted = target.halted || source.halted;
   target.stalled = target.stalled || source.stalled;
   target.moved = Math.max(target.moved, source.moved);
-  next.stacks = next.stacks.filter((s) => s.id !== sourceId);
+  if (plan.left) {
+    source.men = plan.left;
+    source.gear = plan.kept;
+    source.fought = true;
+  } else {
+    next.stacks = next.stacks.filter((s) => s.id !== sourceId);
+  }
   trimTrenches(next);
-  next.log.push(`${sourceId} merges into ${targetId} (${target.men} men, ${target.gear} gear)`);
+  next.log.push(plan.left
+    ? `${sourceId} merges into ${targetId} (${target.men} men, ${target.gear} gear); ${sourceId} stays behind with ${plan.left} men and ${plan.kept} gear`
+    : `${sourceId} merges into ${targetId} (${target.men} men, ${target.gear} gear)`);
   spend(next, next.active.menu.merge);
   return next;
 }
@@ -1098,18 +1119,34 @@ export function placeRecruit(state, col, row) {
   return next;
 }
 
-// The Home Front recruit order puts its new stack in the same places.
+// The Home Front recruit order raises a new stack on an empty home town, or adds a man to a stack already standing on
+// a home town (own, held, not ruined, in supply) that is below the men cap and was not reinforced this turn.
 export function orderRecruitSites(state) {
   const a = state.active;
   if (!a || a.kind !== 'homefront' || a.mode !== 'recruit' || !poolReady(a) || state.pending || state.over) return [];
-  return muster(state);
+  const owner = state.current;
+  const cap = stackCap(state, owner);
+  const reinforce = state.towns.filter((t) => {
+    const stack = stackAt(state, t.col, t.row);
+    return stack && stack.owner === owner && stack.men < cap && !stack.reinforced && t.home === owner && t.holder === owner
+      && !isRuined(state, t.col, t.row) && !isCutOff(state, stack);
+  }).map((t) => ({ col: t.col, row: t.row, name: t.name }));
+  return [...muster(state), ...reinforce];
 }
 
 export function orderRecruit(state, col, row) {
   if (!orderRecruitSites(state).some((h) => h.col === col && h.row === row)) throw new Error(`Cannot recruit at ${col},${row}`);
   const next = structuredClone(state);
-  const { id, town } = addRecruit(next, col, row);
-  next.log.push(`${id} (1 recruit) is raised at ${town.name}`);
+  const stack = stackAt(next, col, row);
+  const town = next.towns.find((t) => t.col === col && t.row === row);
+  if (stack) {
+    stack.men += 1;
+    stack.reinforced = true;
+    next.log.push(`${stack.id} is reinforced by a recruit at ${town.name} (${stack.men} men)`);
+  } else {
+    const raised = addRecruit(next, col, row);
+    next.log.push(`${raised.id} (1 recruit) is raised at ${town.name}`);
+  }
   spend(next, next.active.menu.recruit);
   return next;
 }
@@ -1203,6 +1240,7 @@ export function endTurn(state) {
       stack.halted = false;
       stack.stalled = false;
       stack.fought = false;
+      stack.reinforced = false;
     }
   }
   next.recruits[ender] = 0;
