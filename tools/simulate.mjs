@@ -99,6 +99,7 @@ function poolStep(state) {
   const menu = a.menu;
   const front = (s) => isFront(state, s);
   if (a.kind === 'defend') {
+    if (state.phase !== 'build') return null;
     for (const mode of ['trench']) {
       if (a.points < menu[mode]) continue;
       const choosing = chooseMode(state, mode);
@@ -110,19 +111,12 @@ function poolStep(state) {
     return null;
   }
   if (a.kind === 'logistics') {
-    if (a.points >= menu.merge) {
-      const merging = chooseMode(state, 'merge');
-      for (const st of eligibleStacks(merging).sort((x, y) => x.men - y.men)) {
-        const target = legalMerges(merging, st.id).find((t) => t.men + st.men <= 10);
-        if (target && st.men <= 3) return mergeStacks(merging, st.id, target.id);
-      }
-    }
-    if (a.points >= menu.motor) {
+    if (state.phase === 'move' && a.points >= menu.motor) {
       const motorizing = chooseMode(state, 'motor');
       const target = eligibleStacks(motorizing).filter((s) => nearestEnemy(state, s) >= 4).sort((x, y) => y.men - x.men)[0];
       if (target) return applyToStack(motorizing, target.id);
     }
-    if (a.points >= menu.rally) {
+    if (state.phase === 'build' && a.points >= menu.rally) {
       const rallying = chooseMode(state, 'rally');
       const target = eligibleStacks(rallying).filter(front).sort((x, y) => y.men - x.men)[0];
       if (target) return applyToStack(rallying, target.id);
@@ -130,8 +124,9 @@ function poolStep(state) {
     return null;
   }
   // Home front: relief when the marker is against us, otherwise a recruit when there is spare strength to add.
-  if (state.phase === 'cards' && deficit(state, owner) > 0 && a.points >= menu.relief) return applyPool(state, 'relief');
-  if (state.phase === 'recruit' && a.points >= menu.recruit) {
+  if (state.phase !== 'build') return null;
+  if (deficit(state, owner) > 0 && a.points >= menu.relief) return applyPool(state, 'relief');
+  if (a.points >= menu.recruit) {
     const recruiting = chooseMode(state, 'recruit');
     const site = orderRecruitSites(recruiting).sort((p, q) => Math.abs(nearestEnemy(state, p) - 3) - Math.abs(nearestEnemy(state, q) - 3))[0];
     if (site) return orderRecruit(recruiting, site.col, site.row);
@@ -144,16 +139,24 @@ function act(state) {
   return state.active.kind === 'attack' ? attackStep(state) : poolStep(state);
 }
 
-// Reserves walk toward the enemy (or its capital) once the fighting stacks have acted; stacks that fought or
-// merged cannot walk. Trenched stacks only leave their trench when the hand holds an offensive card to follow up.
+// Reserves walk toward the enemy (or its capital); small stacks merge into a friend nearer the front. Trenched
+// stacks only leave their trench when the hand holds an offensive card to follow up.
 function freeMoves(state) {
   const enemyCap = state.capitals[state.current === 'A' ? 'B' : 'A'];
   const offensive = state.hands[state.current].some((c) => c.suit === 'aggressive');
+  const goal = (hex) => (nearestEnemy(state, hex) <= 4 ? nearestEnemy(state, hex) : distance(hex, enemyCap));
   for (const { id } of state.stacks.filter((s) => s.owner === state.current)) {
     for (let step = 0; step < state.move * 2; step++) {
       const stack = getStack(state, id);
+      if (!stack) break;
       if (fortification(state, stack.col, stack.row) > 0 && !(offensive && stack.men >= 3)) break;
-      const goal = (hex) => (nearestEnemy(state, hex) <= 4 ? nearestEnemy(state, hex) : distance(hex, enemyCap));
+      if (stack.men <= 2) {
+        const friend = legalMerges(state, id).filter((t) => t.men + stack.men <= 10 && goal(t) <= goal(stack)).sort((a, b) => goal(a) - goal(b))[0];
+        if (friend) {
+          state = mergeStacks(state, id, friend.id);
+          break;
+        }
+      }
       const best = legalMoves(state, id).sort((a, b) => goal(a) - goal(b))[0];
       if (!best || goal(best) >= goal(stack)) break;
       state = moveStack(state, id, best.col, best.row);
@@ -206,25 +209,28 @@ function improvisations(state) {
   return options;
 }
 
-// A whole turn with one play (or none): relief in the cards phase, then the banked points are spent on the
-// highest-value actions, the reserves walk, and the recruits arrive last. `did` says whether the play was worth it.
+// A whole turn with one play (or none): the strike phase spends Offensive points, then the reserves walk (after any
+// motorize), and the build phase spends the rest and musters the recruits. `did` says whether the play was worth it.
 function fullTurn(state, open) {
   let s = open ? open(state) : state;
   const start = s.active?.points ?? 0;
-  while (s.active?.kind === 'homefront' && !s.over && deficit(s, s.current) > 0 && s.active.points >= s.active.menu.relief) {
-    s = applyPool(s, 'relief');
-  }
   s = endPhase(s);
-  while (s.active && s.active.kind !== 'homefront' && !s.over) {
+  while (s.active?.kind === 'attack' && !s.over) {
     const next = act(s);
     if (!next) break;
     s = next;
   }
   if (s.over) return { state: s, did: true };
   let did = s.active ? s.active.points < start : false;
+  s = endPhase(s);
+  while (s.active?.kind === 'logistics' && !s.over) {
+    const next = poolStep(s);
+    if (!next) break;
+    s = next;
+  }
   s = freeMoves(s);
   s = endPhase(s);
-  while (s.active?.kind === 'homefront' && !s.over) {
+  while (s.active && s.active.kind !== 'attack' && !s.over) {
     const next = poolStep(s);
     if (!next) break;
     s = next;

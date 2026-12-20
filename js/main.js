@@ -1,6 +1,6 @@
 import {
   applyPool, applyToStack, attack, cardIssue, cardText, chooseMode, createGame, discardCard,
-  actionLimit, actionsLeft, endPhase, modePhase,
+  endPhase, modePhase,
   doctrineLevel, eligibleStacks, endOrder, endTurn, getStack, IMPROVISED_RANK, improvise, improviseIssue, inEnemyZoc, isCutOff,
   isDirectOrder, legalAttacks, legalPrepared, PREPARED_SAVING, ASSAULT_COST,
   legalMerges, legalMoves, legalSplits, mergeStacks, moveStack, needsTarget, orderInfo, setIssue, playCard,
@@ -40,12 +40,11 @@ const setEl = $('set-bar');
 const overPanel = $('over');
 
 const INSTRUCTIONS = {
-  attack: 'Select a highlighted stack, then click a red-dashed adjacent enemy: an assault if you have more strength (you pay 2 men), otherwise a grind (you lose 1 man; a trench chip goes first, then men of the defender). Each attack costs 1 point. A prepared assault costs 3 points and only 1 man, and wins like any assault. Or use Shell: select a stack next to the target. Each stack acts once a turn.',
+  attack: 'Strike phase: select a highlighted stack, then click a red-dashed adjacent enemy: an assault if you have more strength (you pay 2 men, and must keep 1), otherwise a grind (you lose 1 man; a trench chip goes first, then men of the defender). Each attack costs 1 point. A prepared assault costs 3 points and only 1 man, and wins like any assault. Or use Shell: select a stack next to the target. Any number of stacks may strike; points left when the phase ends are lost.',
   'defend:trench': 'Click a highlighted stack to add a trench chip to its hex.',
   defend: 'Choose what to spend points on.',
-  'logistics:motor': 'Click a highlighted stack to motorize it: it gets a double move (two walks, the walking rules apply to each) as its action, and its whole reach is shown at once, so you just click the destination. It cannot fight.',
+  'logistics:motor': 'Click a highlighted stack to motorize it (before it walks): it gets a double move (two walks, the walking rules apply to each), and its whole reach is shown at once, so you just click the destination.',
   'logistics:rally': 'Click a highlighted stack to give it 1 gear.',
-  'logistics:merge': 'Select a highlighted stack, then a green-dashed adjacent friendly stack to merge into. Gear beyond the gear cap stays behind with one man of the old stack.',
   'logistics:split': 'Select a highlighted stack, then an empty adjacent hex to send half of it there.',
   logistics: 'Choose what to spend points on.',
   'homefront:recruit': 'Click a highlighted empty home town to raise a new 1-man stack there, or a home town with your stack on it (below the men cap, once per stack per turn) to add a man to it.',
@@ -53,11 +52,11 @@ const INSTRUCTIONS = {
 };
 
 const MODE_LABELS = {
-  trench: 'Trench', motor: 'Motorize', rally: 'Rally +1 gear', merge: 'Merge', split: 'Split',
+  trench: 'Trench', motor: 'Motorize', rally: 'Rally +1 gear', split: 'Split',
   relief: 'Relief', recruit: 'Recruit',
 };
 
-const PHASE_NAMES = { cards: 'cards phase', action: 'action phase', recruit: 'recruit phase' };
+const PHASE_NAMES = { cards: 'cards phase', strike: 'strike phase', move: 'move phase', build: 'build phase' };
 
 let map;
 let config;
@@ -226,7 +225,7 @@ function draw() {
   const pending = state.pending;
   const mob = state.mobilization;
   const t = targetsFor(selectedId);
-  const mover = state.phase === 'action' && !pending && !state.over && !mob;
+  const mover = state.phase === 'move' && !pending && !state.over && !mob;
   const picks = mob ? new Set(mobilizeStacks().map((s) => s.id)) : null;
   renderBoard(svg, state, {
     selectedId,
@@ -248,7 +247,7 @@ function draw() {
   turnLabel.className = `owner-${state.current}`;
   endTurnButton.disabled = Boolean(pending) || Boolean(state.over) || Boolean(mob);
   endPhaseButton.disabled = endTurnButton.disabled;
-  endPhaseButton.textContent = { cards: 'To action phase', action: 'To recruit phase', recruit: 'End turn' }[state.phase] ?? 'Next phase';
+  endPhaseButton.textContent = { cards: 'To strike phase', strike: 'To move phase', move: 'To build phase', build: 'End turn' }[state.phase] ?? 'Next phase';
   drawMobilize();
   drawInfo();
   drawStatus();
@@ -282,20 +281,21 @@ function drawInfo() {
     return;
   }
   const stack = selectedId && getStack(state, selectedId);
-  const muster = state.phase === 'recruit' && state.recruits[state.current] > 0 && !state.over
+  const muster = state.phase === 'build' && state.recruits[state.current] > 0 && !state.over
     ? ` ${state.recruits[state.current]} recruit(s) to muster: click a highlighted empty home town (${recruitSites(state).length} available).` : '';
   if (!stack) {
     infoPanel.textContent = {
-      cards: `Cards phase: play at most one order (a card, a set or an improvisation), or press "To action phase" to skip. Home Front relief is spent now.`,
-      action: `Action phase: ${actionsLeft(state)} of ${actionLimit(state, state.current)} stacks may still act. Every stack can walk ${state.move} hexes (dotted halo); entering an enemy zone is free but ends the walk. Spend the banked points on the highlighted stacks.`,
-      recruit: `Recruit phase.${muster || ' Nothing to place.'} Press "End turn" when done.`,
+      cards: 'Cards phase: play at most one order (a card, a set or an improvisation), or press "To strike phase" to skip.',
+      strike: 'Strike phase: assaults, grinds and shelling from where the stacks stand, paid with Offensive points (lost when the phase ends). No limit on how many stacks strike.',
+      move: `Move phase: every stack may walk ${state.move} hexes (dotted halo); entering an enemy zone is free but ends the walk. Walk onto a friendly stack to merge into it. Logistics points: motorize or split a stack before it walks.`,
+      build: `Build phase: trenches, rally, relief and Home Front recruits.${muster || ''} Press "End turn" when done.`,
     }[state.phase];
     return;
   }
   const lines = [
     `${stack.id}: ${stack.men} men chips${state.menPerChip ? ` (~${(stack.men * state.menPerChip).toLocaleString('en-US')} soldiers)` : ''} + ${stack.gear} gear on ${describeTerrain(stack.col, stack.row)} ` +
       `(${stack.col},${stack.row}). Defends at ${strength(state, stack, true)}.` +
-      `${stack.fought ? ' Acted this turn (fought, merged or split): it cannot walk or fight again.' : stack.halted ? ' Halted in an enemy zone.' : stack.stalled ? ' Stopped on rough or fortified ground.' : stack.moved ? ` Walked ${stack.moved} hex(es) this turn: it cannot fight.` : ''}` +
+      `${stack.halted ? ' Halted in an enemy zone.' : stack.stalled ? ' Stopped on rough or fortified ground.' : stack.moved ? ` Walked ${stack.moved} hex(es) this turn.` : ''}` +
       `${stack.motor ? ` Motorized: click any highlighted hex, up to ${2 * state.move} hexes away (darker hexes lie beyond the first ${state.move}).` : ''}` +
       `${isCutOff(state, stack) ? ' OUT OF SUPPLY: no route of up to ' + state.supplyRange + ' hexes to a depot or a supplied stack. It can do nothing but walk back into supply, and it bleeds a gear chip, then a man, every turn.' : ''}`,
   ];
@@ -365,15 +365,15 @@ function drawOrder() {
   const left = ` (${active.points} points left)`;
   const key = pool && active.mode ? `${active.kind}:${active.mode}` : active.kind;
   orderText.textContent = state.phase === 'cards'
-    ? `${active.name}${left}: banked for the action phase${pool && here.length ? '; Home Front relief can be spent now' : ''}.`
+    ? `${active.name}${left}: banked for the ${[...new Set(Object.keys(active.menu ?? { x: 0 }).map(modePhase))].join(' / ') || 'strike'} phase.`
     : `${active.name}${left}: ${INSTRUCTIONS[key] ?? INSTRUCTIONS[active.kind]}`;
-  if (pool && here.length && (here.length > 1 || state.phase === 'cards')) {
+  if (pool && here.length && here.length > 1) {
     modesEl.hidden = false;
     modesEl.innerHTML = here.map(([mode, cost]) =>
       `<button data-mode="${mode}" class="${mode === active.mode ? 'on' : ''}" ${active.points < cost ? 'disabled' : ''}>` +
       `${MODE_LABELS[mode]} (${cost})</button>`).join(' ');
   }
-  if (active.kind === 'attack' && state.phase === 'action' && !state.pending && active.points > 0) {
+  if (active.kind === 'attack' && state.phase === 'strike' && !state.pending && active.points > 0) {
     modesEl.hidden = false;
     modesEl.innerHTML =
       `<button data-attack="attack" class="${attackMode === 'attack' ? 'on' : ''}">Assault / grind</button> ` +
@@ -560,10 +560,11 @@ svg.addEventListener('click', (event) => {
       if (attackMode === 'shell') return attempt(() => shell(state, from, id));
       return attempt(() => attack(state, from, id, attackMode === 'prepared'));
     }
-    if (t.friends.some((s) => s.id === id)) return attempt(() => mergeStacks(state, selectedId, id));
+    const canUse = eligibleStacks(state).some((s) => s.id === id);
+    const ordering = canUse && isDirectOrder(state) && getStack(state, selectedId)?.motor !== 2;
+    if (!ordering && t.friends.some((s) => s.id === id)) return attempt(() => mergeStacks(state, selectedId, id));
     const onto = getStack(state, id);
     if (onto && inList(orderRecruitSites(state), onto.col, onto.row)) return attempt(() => orderRecruit(state, onto.col, onto.row));
-    const canUse = eligibleStacks(state).some((s) => s.id === id);
     if (canUse && isDirectOrder(state)) {
       const motorizing = state.active?.mode === 'motor';
       attempt(() => applyToStack(state, id));

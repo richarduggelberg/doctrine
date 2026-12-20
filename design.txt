@@ -1482,3 +1482,31 @@ M32. MOTORIZE IS A DIRECT DOUBLE MOVE (BUILT)
   one enemy zone straight into another. The UI selects the stack after
   motorizing and shades the hexes beyond the normal walk darker. The stack
   uses its action and its move on that one click.
+
+M33. FOUR-PHASE TURN, NO PER-STACK ACTION TRACKING (BUILT)
+  Why: counting actions per stack (and the Logistics + 3 limit) left France's
+  single-chip reserves stuck at the back for good, because walking used up
+  the action allowance. Nothing now records what a stack did; the phase order
+  does that work.
+  1. A turn has four phases (PHASES): CARDS (one play, points banked),
+     STRIKE (Offensive points: assaults, grinds, shells, from where stacks
+     stand, before anyone moves; any number of stacks may strike, each once;
+     unspent Offensive points are lost as the phase ends), MOVE (every stack
+     walks up to 2 hexes, no limit on how many stacks move; Logistics motorize
+     and split are spent here, before the stack walks), BUILD (Defence
+     trench, Logistics rally, Home Front relief and recruit, and the free
+     recruit). Each menu entry belongs to one phase (MODE_PHASE / modePhase);
+     endPhase picks the entry of the new phase when there is only one.
+  2. Removed: actionLimit / actionBase, state.actors, the fought flag, the
+     "a stack that walked cannot fight" rules. A winning attacker may still
+     walk later in the turn (it is the strike-then-move order that limits it).
+  3. MERGE is free and part of walking: walk onto a friendly stack within
+     reach (no passing through friends) and its men and gear join it
+     (mergePlan unchanged: gear above the cap stays behind with one man). The
+     merged stack counts as having walked the distance. Logistics lost its
+     merge menu entry ({motor 1, rally 2, split 1}).
+  4. Home Front: relief (3) and recruit (2) are both build-phase entries, so
+     the player chooses between them there.
+  5. Bots now follow the four phases and merge their singletons; 12 games,
+     100 turns: A 3, B 0, 9 timeouts (as before). The reserves reach the
+     front, but balance still needs a pass. M31's action limit is superseded.
