@@ -1372,11 +1372,11 @@ test('a turn runs cards, action, recruit; a standard recruit arrives only in the
   assert.deepEqual([next.phase, next.current, next.actors.length, next.played], ['cards', 'B', 0, 0]);
 });
 
-test('each turn draws one card', () => {
+test('each turn draws two cards', () => {
   const state = createRaw(map, config, 1);
   const open = { ...state, mobilization: null, phase: 'recruit' };
   const handBefore = open.hands.A.length;
   const next = endTurn(open);
   assert.equal(next.current, 'B');
-  assert.equal(next.hands.A.length, handBefore + 1, 'the player who ends the turn draws one');
+  assert.equal(next.hands.A.length, handBefore + 2, 'the player who ends the turn draws two');
 });

@@ -1,7 +1,7 @@
 {
   "handSize": 7,
   "startHand": 4,
-  "drawPerTurn": 1,
+  "drawPerTurn": 2,
   "actionBase": 3,
   "supplyRange": 4,
   "move": 2,

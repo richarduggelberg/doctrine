@@ -1463,8 +1463,8 @@ M31. THREE-PHASE TURNS, ONE PLAY, ACTION LIMIT (BUILT)
      merging (the source), splitting and motorizing each count a stack once
      (state.actors). Trench, rally, relief, recruits, retreats and advances
      do not count.
-  4. Draw 1 card at the end of each turn (drawPerTurn 1), hand limit 7; the
-     starting hand stays 4 [CALL, open].
+  4. Draw 2 cards at the end of each turn (drawPerTurn 2, restored after a
+     trial at 1 played worse), hand limit 7; the starting hand stays 4.
   5. Card texts rewritten for the new flow. The fort limit stays a per-hex
      cap (Defensive level + 1). The mobilization border exclusion already
      covers every border (enemy and neutral), so it needed no change.
