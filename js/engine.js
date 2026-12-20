@@ -510,8 +510,8 @@ function freeNeighbors(state, stack) {
 // A stack walks `move` hexes per turn. Entering an enemy zone, or a hex with terrain or trench chips, is free but
 // ends the walk (`halted`, `stalled`). Each stack gets one action per turn: walking, shelling, attacking, merging,
 // splitting and motorizing are all that action, so a stack that fought cannot walk, and one that walked cannot
-// fight. A motorized stack (`motor`) walks twice: when its first walk ends, the second starts afresh under the same
-// rules. Trenches, rallying, relief and recruiting are not actions, and neither are forced moves (a retreat or the
+// A motorized stack (`motor`) gets a double move in a single go: two walks back to back (see walkReach), each under
+// the same rules. Trenches, rallying, relief and recruiting are not actions, and neither are forced moves (a retreat or the
 // advance after a win).
 function canStep(state, stack) {
   return !stack.fought && !stack.halted && !stack.stalled && stack.moved < state.move && mayAct(state, stack);
@@ -744,25 +744,36 @@ export function needsTarget(mode) {
 // is a legal destination (`dist` steps away). Entering an enemy zone, or a hex with terrain or trench chips, is free
 // but ends the walk, so such a hex is only ever the last step; a stack already in an enemy zone must first step out
 // into a free hex. A stack that fought cannot walk.
+// A motorized stack (`motor` 2) gets the double move in one go: two walks of `move` hexes back to back, where a hex
+// that ends a walk forfeits what is left of it and the second walk starts from there (still barred from stepping
+// from one enemy zone straight into another). `dist` is then the walking points used, forfeits included.
 function walkReach(state, stack) {
+  const motorized = stack.motor === 2;
+  const budget = motorized ? 2 * state.move : state.move - stack.moved;
+  const seg = motorized ? state.move : budget;
   const reach = new Map();
-  const seen = new Set();
-  let frontier = [{ col: stack.col, row: stack.row }];
-  for (let dist = 1; dist <= state.move - stack.moved && frontier.length; dist++) {
-    const next = [];
-    for (const from of frontier) {
-      const steps = neighbors(from.col, from.row).filter(
-        (n) => inBounds(state, n.col, n.row) && !stackAt(state, n.col, n.row) && !seen.has(key(n.col, n.row)),
-      );
-      for (const n of steps) {
+  const spent = new Map([[key(stack.col, stack.row), 0]]);
+  const layers = Array.from({ length: budget + 1 }, () => []);
+  layers[0].push({ col: stack.col, row: stack.row });
+  for (let used = 0; used < budget; used++) {
+    for (const from of layers[used]) {
+      if (spent.get(key(from.col, from.row)) !== used) continue;
+      const fromZone = inEnemyZoc(state, stack.owner, from.col, from.row);
+      for (const n of neighbors(from.col, from.row)) {
+        if (!inBounds(state, n.col, n.row) || stackAt(state, n.col, n.row)) continue;
         const zone = inEnemyZoc(state, stack.owner, n.col, n.row);
-        if (dist === 1 && inEnemyZoc(state, stack.owner, stack.col, stack.row) && zone) continue;
-        seen.add(key(n.col, n.row));
-        reach.set(key(n.col, n.row), { col: n.col, row: n.row, dist });
-        if (!zone && fortification(state, n.col, n.row) === 0) next.push(n);
+        if (fromZone && zone) continue;
+        const k = key(n.col, n.row);
+        const dist = used + 1;
+        if (!reach.has(k) || reach.get(k).dist > dist) reach.set(k, { col: n.col, row: n.row, dist });
+        const ends = zone || fortification(state, n.col, n.row) > 0;
+        const cost = ends ? Math.ceil(dist / seg) * seg : dist;
+        if (cost < budget && (!spent.has(k) || spent.get(k) > cost)) {
+          spent.set(k, cost);
+          layers[cost].push(n);
+        }
       }
     }
-    frontier = next;
   }
   return reach;
 }
@@ -784,18 +795,11 @@ export function moveStack(state, id, col, row) {
   next.log.push(`${id} moved (${stack.col},${stack.row}) -> (${col},${row})${move.dist > 1 ? ` (${move.dist} hexes)` : ''}`);
   stack.col = col;
   stack.row = row;
-  stack.moved += move.dist;
+  stack.moved += stack.motor === 2 ? next.move : move.dist;
+  stack.motor = 0;
   markActor(next, id);
   if (inEnemyZoc(next, stack.owner, col, row)) stack.halted = true;
   if (fortification(next, col, row) > 0) stack.stalled = true;
-  // A motorized stack starts its second walk as soon as the first is over.
-  if (stack.motor === 2 && (stack.moved >= next.move || stack.halted || stack.stalled)) {
-    stack.motor = 1;
-    stack.moved = 0;
-    stack.halted = false;
-    stack.stalled = false;
-    next.log.push(`${id} motorized: second walk`);
-  }
   trimTrenches(next);
   updateTowns(next);
   return next;
@@ -1214,7 +1218,7 @@ export function applyToStack(state, id) {
     case 'motor':
       target.motor = 2;
       markActor(next, id);
-      next.log.push(`${id} is motorized: it walks twice`);
+      next.log.push(`${id} is motorized: double move`);
       break;
     case 'rally':
       target.gear += 1;

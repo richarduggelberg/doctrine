@@ -62,6 +62,7 @@ aside h2:first-child { margin-top: 0; }
 .hex.bigcity { fill: #b7b4ae; }
 .hex.sea { fill: #43617b; stroke: #0004; pointer-events: none; }
 .hex.target { fill: #d8c35a; cursor: pointer; }
+.hex.target.far { fill: #c9902c; }
 .place { font-size: 19px; font-weight: 700; fill: #111; pointer-events: none; paint-order: stroke; stroke: #fff; stroke-width: 5px; stroke-linejoin: round; }
 .place.city { font-size: 17px; }
 .place.town { font-size: 14px; font-weight: 600; stroke-width: 4px; }

@@ -1472,3 +1472,13 @@ M31. THREE-PHASE TURNS, ONE PLAY, ACTION LIMIT (BUILT)
      A 3, B 0, 9 timeouts (was A 12 / B 0 / 8 timeouts of 20): the war is
      slower and the attacker's lead is smaller but B still cannot win. Needs
      a tuning pass (actionBase, draw rate, startHand).
+
+M32. MOTORIZE IS A DIRECT DOUBLE MOVE (BUILT)
+  Motorizing a stack no longer means "walk, then walk again". Its whole
+  double-move reach is computed at once (walkReach), so the player clicks one
+  destination, up to 2 x move hexes away. The rules of each walk still apply: a
+  hex that ends a walk (enemy zone, terrain, trench chips) forfeits the rest of
+  that walk and the second one starts from there, and a stack cannot step from
+  one enemy zone straight into another. The UI selects the stack after
+  motorizing and shades the hexes beyond the normal walk darker. The stack
+  uses its action and its move on that one click.

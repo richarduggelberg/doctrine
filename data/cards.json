@@ -47,7 +47,7 @@
       "name": "Logistics",
       "kind": "logistics",
       "menu": { "motor": 1, "rally": 2, "merge": 1, "split": 1 },
-      "text": "Play in the cards phase: {points} points to spend in the action phase. Motorize a stack so it walks twice, as its action (1); merge adjacent stacks (1); split a stack (1): each of these is an action of one of the {stacks} stacks that may act in a turn. Rally +1 gear up to {limit} per stack (2) is not an action. Points not spent by the end of the action phase are lost."
+      "text": "Play in the cards phase: {points} points to spend in the action phase. Motorize a stack so it gets a double move in one go, as its action (1); merge adjacent stacks (1); split a stack (1): each of these is an action of one of the {stacks} stacks that may act in a turn. Rally +1 gear up to {limit} per stack (2) is not an action. Points not spent by the end of the action phase are lost."
     },
     "willingness": {
       "name": "Home Front",

@@ -43,7 +43,7 @@ const INSTRUCTIONS = {
   attack: 'Select a highlighted stack, then click a red-dashed adjacent enemy: an assault if you have more strength (you pay 2 men), otherwise a grind (you lose 1 man; a trench chip goes first, then men of the defender). Each attack costs 1 point. A prepared assault costs 3 points and only 1 man, and wins like any assault. Or use Shell: select a stack next to the target. Each stack acts once a turn.',
   'defend:trench': 'Click a highlighted stack to add a trench chip to its hex.',
   defend: 'Choose what to spend points on.',
-  'logistics:motor': 'Click a highlighted stack to motorize it: it walks twice this turn (the walking rules apply to each walk). This is its action, so it cannot fight.',
+  'logistics:motor': 'Click a highlighted stack to motorize it: it gets a double move (two walks, the walking rules apply to each) as its action, and its whole reach is shown at once, so you just click the destination. It cannot fight.',
   'logistics:rally': 'Click a highlighted stack to give it 1 gear.',
   'logistics:merge': 'Select a highlighted stack, then a green-dashed adjacent friendly stack to merge into. Gear beyond the gear cap stays behind with one man of the old stack.',
   'logistics:split': 'Select a highlighted stack, then an empty adjacent hex to send half of it there.',
@@ -231,6 +231,7 @@ function draw() {
   renderBoard(svg, state, {
     selectedId,
     targets: mob ? mobilizeTargets() : pending ? retreatOptions(state) : [...t.hexes, ...recruitSites(state), ...orderRecruitSites(state)],
+    farFrom: state.move,
     zoc: mob ? new Set() : enemyZone(),
     supply: $('show-supply').checked && !state.over ? supplyScan(state, state.current).routes : [],
     supplyOwner: state.current,
@@ -295,7 +296,7 @@ function drawInfo() {
     `${stack.id}: ${stack.men} men chips${state.menPerChip ? ` (~${(stack.men * state.menPerChip).toLocaleString('en-US')} soldiers)` : ''} + ${stack.gear} gear on ${describeTerrain(stack.col, stack.row)} ` +
       `(${stack.col},${stack.row}). Defends at ${strength(state, stack, true)}.` +
       `${stack.fought ? ' Acted this turn (fought, merged or split): it cannot walk or fight again.' : stack.halted ? ' Halted in an enemy zone.' : stack.stalled ? ' Stopped on rough or fortified ground.' : stack.moved ? ` Walked ${stack.moved} hex(es) this turn: it cannot fight.` : ''}` +
-      `${stack.motor ? ` Motorized: ${stack.motor === 2 ? 'two walks' : 'on its second walk'} this turn.` : ''}` +
+      `${stack.motor ? ` Motorized: click any highlighted hex, up to ${2 * state.move} hexes away (darker hexes lie beyond the first ${state.move}).` : ''}` +
       `${isCutOff(state, stack) ? ' OUT OF SUPPLY: no route of up to ' + state.supplyRange + ' hexes to a depot or a supplied stack. It can do nothing but walk back into supply, and it bleeds a gear chip, then a man, every turn.' : ''}`,
   ];
   if (state.active?.kind === 'attack') {
@@ -563,7 +564,15 @@ svg.addEventListener('click', (event) => {
     const onto = getStack(state, id);
     if (onto && inList(orderRecruitSites(state), onto.col, onto.row)) return attempt(() => orderRecruit(state, onto.col, onto.row));
     const canUse = eligibleStacks(state).some((s) => s.id === id);
-    if (canUse && isDirectOrder(state)) return attempt(() => applyToStack(state, id));
+    if (canUse && isDirectOrder(state)) {
+      const motorizing = state.active?.mode === 'motor';
+      attempt(() => applyToStack(state, id));
+      if (motorizing && getStack(state, id)?.motor === 2) {
+        selectedId = id;
+        draw();
+      }
+      return;
+    }
     selectedId = selectedId === id ? null : id;
     draw();
     return;

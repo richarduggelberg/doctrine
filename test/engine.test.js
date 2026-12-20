@@ -243,13 +243,13 @@ test('one move can cover the whole walk: every hex within reach is a destination
   assert.equal(moveStack(gapDuel(3, 3), 'A1', 3, 2).stacks[0].halted, true);
 });
 
-test('motorization lets a stack walk twice, each walk under the usual rules, and nothing else', () => {
-  const wide = (stackCol) =>
+test('motorization gives a double move in one go, and nothing else', () => {
+  const wide = (stackCol, terrain = {}) =>
     createGame(
       {
         cols: 14,
         rows: 5,
-        terrain: {},
+        terrain,
         capitals: { A: { col: 5, row: 0 }, B: { col: 13, row: 4 } },
         stacks: [
           { owner: 'A', col: stackCol, row: 2, men: 3 },
@@ -259,22 +259,22 @@ test('motorization lets a stack walk twice, each walk under the usual rules, and
       config,
     ); // borderCol 6: columns 0-6 are A's
   const motorized = (s) => applyToStack(chooseMode(play(s, 'D', 2), 'motor'), 'A1');
+  const plain = wide(0);
+  assert.equal(Math.max(...legalMoves(plain, 'A1').map((h) => h.dist)), 2, 'a plain stack walks 2');
   let state = motorized(wide(0));
   assert.equal(state.stacks[0].motor, 2);
-  assert.ok(legalMoves(state, 'A1').every((h) => h.dist <= 2), 'the first walk is an ordinary 2 hexes');
-  state = moveStack(state, 'A1', 2, 2);
-  assert.equal(state.stacks[0].motor, 1, 'the first walk is over: the second begins');
-  assert.equal(Math.max(...legalMoves(state, 'A1').map((h) => h.dist)), 2, 'a fresh 2 hexes');
+  assert.equal(Math.max(...legalMoves(state, 'A1').map((h) => h.dist)), 4, 'the double move is listed at once');
   state = moveStack(state, 'A1', 4, 2);
+  assert.equal(state.stacks[0].col, 4, 'one click covers both walks');
   assert.deepEqual(legalMoves(state, 'A1'), [], 'two walks are all it gets');
   // It works on foreign soil too, and may cross the border.
   const abroad = motorized(wide(8));
-  assert.ok(legalMoves(abroad, 'A1').length > 0);
-  assert.equal(moveStack(moveStack(abroad, 'A1', 10, 2), 'A1', 12, 2).stacks[0].col, 12);
-  // A short first walk may be continued before the second starts.
-  const short = moveStack(moveStack(motorized(wide(0)), 'A1', 1, 2), 'A1', 2, 2);
-  assert.equal(short.stacks[0].motor, 1, 'two single steps use up the first walk');
-  assert.equal(short.stacks[0].moved, 0);
+  assert.equal(moveStack(abroad, 'A1', 12, 2).stacks[0].col, 12);
+  // Rough ground ends a walk and forfeits what is left of it: a hill at the first step costs a hex of the double move.
+  const hills = { '1,2': 'hills', '0,1': 'hills', '0,3': 'hills' };
+  const slowed = legalMoves(motorized(wide(0, hills)), 'A1').map((h) => `${h.col},${h.row}`);
+  assert.ok(slowed.includes('3,2'), 'three hexes are still possible');
+  assert.ok(!slowed.includes('4,2'), 'but not four');
   // It is the stack's action: no attacking, merging or splitting, and no motorizing a stack that already acted.
   let fresh = duel(3, 3);
   fresh = applyToStack(chooseMode(play(fresh, 'D', 2), 'motor'), 'A1');
@@ -288,7 +288,14 @@ test('motorization lets a stack walk twice, each walk under the usual rules, and
   assert.equal(toAction(endTurn(endTurn(fresh))).stacks[0].motor, 0, 'it lasts one turn');
 });
 
-test('entering a hex with terrain or trench chips ends a walk, but a motorized stack starts its second', () => {
+test('a motorized stack that ends its move in an enemy zone is halted there', () => {
+  const state = applyToStack(chooseMode(play(gapDuel(3, 3), 'D', 2), 'motor'), 'A1'); // A1 (1,2), B1 (4,2)
+  const halted = moveStack(state, 'A1', 3, 2);
+  assert.equal(halted.stacks[0].halted, true);
+  assert.deepEqual(legalMoves(halted, 'A1'), []);
+});
+
+test('entering a hex with terrain or trench chips ends a walk', () => {
   const hilly = () => {
     const state = duel(3, 3, { '2,2': 'hills' });
     state.borderCol = 3;
@@ -304,21 +311,6 @@ test('entering a hex with terrain or trench chips ends a walk, but a motorized s
   const clear = moveStack(gapDuel(3, 3), 'A1', 2, 2);
   assert.equal(clear.stacks[0].stalled, false);
   assert.ok(legalMoves(clear, 'A1').length > 0, 'clear ground leaves the second hex');
-  const motorized = applyToStack(chooseMode(play(hilly(), 'D', 2), 'motor'), 'A1');
-  const second = moveStack(motorized, 'A1', 2, 2);
-  assert.equal(second.stacks[0].stalled, false);
-  assert.ok(legalMoves(second, 'A1').some((h) => h.dist === 2), 'a new walk, from the hills');
-});
-
-test('a motorized stack that halts in an enemy zone starts a second walk that can only step out', () => {
-  const state = applyToStack(chooseMode(play(gapDuel(3, 3), 'D', 2), 'motor'), 'A1'); // A1 (1,2), B1 (4,2)
-  const halted = moveStack(state, 'A1', 3, 2);
-  assert.equal(halted.stacks[0].motor, 1);
-  assert.equal(halted.stacks[0].halted, false);
-  const out = legalMoves(halted, 'A1');
-  const first = out.filter((h) => h.dist === 1);
-  assert.ok(first.length > 0 && first.every((h) => !inEnemyZoc(halted, 'A', h.col, h.row)), 'the first step must leave the zone');
-  assert.ok(!inEnemyZoc(moveStack(halted, 'A1', first[0].col, first[0].row), 'A', first[0].col, first[0].row));
 });
 
 test('one play a turn: sets and improvisations are plays too, and the hand is the only limit', () => {

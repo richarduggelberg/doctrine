@@ -17,7 +17,7 @@ export function renderBoard(svg, state, view) {
   const height = SIZE * 1.5 * state.rows + SIZE;
   svg.setAttribute('viewBox', `${-SIZE} ${-SIZE} ${width + SIZE} ${height + SIZE}`);
 
-  const targets = new Set(view.targets.map((t) => key(t.col, t.row)));
+  const targets = new Map(view.targets.map((t) => [key(t.col, t.row), t]));
   const parts = [];
   const scenery = state.scenery;
 
@@ -32,6 +32,7 @@ export function renderBoard(svg, state, view) {
       const features = featuresAt(state, col, row);
       const classes = ['hex', FILL_ORDER.find((f) => features.includes(f)) ?? 'open'];
       if (targets.has(key(col, row))) classes.push('target');
+      if (targets.get(key(col, row))?.dist > view.farFrom) classes.push('far');
       parts.push(`<polygon class="${classes.join(' ')}" data-col="${col}" data-row="${row}" points="${points}"/>`);
       if (view.zoc.has(key(col, row))) parts.push(`<polygon class="zoc" points="${points}"/>`);
       const home = countryAt(state, col, row) ?? territoryOf(state, col, row);
