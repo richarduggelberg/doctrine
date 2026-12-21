@@ -280,3 +280,12 @@ test('the standard setup places both armies at once and starts the war', () => {
   for (const owner of ['A', 'B']) assert.ok(men(s, owner) >= 30, `${owner} has its mobilized army`);
   assert.ok(s.stacks.every((x) => x.men <= 4 + (x.owner === 'A' ? 3 : 0)));
 });
+
+test('the standard setup covers the frontier towns of both sides', () => {
+  const s = autoMobilize(begin());
+  for (const name of ['Toul', 'Nancy', 'Luneville', 'Epinal']) {
+    const town = s.towns.find((t) => t.name === name);
+    const near = s.stacks.filter((x) => x.owner === town.home && distance(x, town) <= 1).reduce((n, x) => n + x.men, 0);
+    assert.ok(near >= 3, `${name} has ${near} men beside it`);
+  }
+});

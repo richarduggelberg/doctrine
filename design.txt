@@ -1523,3 +1523,4 @@ M34. DEFENCE SHELL (BUILT, TO BE TUNED)
      work. 12 games, 100 turns: A 2, B 0, 10 timeouts (without: 3, 0, 9);
      casualties 30.1/27.3 (28.3/26.0), final marker 3.5 (5.3). A small effect;
      the shell cost and targets for Defence may be tuned separately later.
+M35. The default game starts from a standard setup (js/autosetup.js, the same one the bot simulator plays from); a 'Custom mobilization' button opens the empty placement phase instead. The setup first puts 3 men on or beside every home town within 5 hexes of enemy soil (France: Toul, Nancy, Luneville, Epinal), then stacks up toward the enemy capital.
