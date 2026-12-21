@@ -7,6 +7,7 @@ import {
   placementZone, stackAt, territoryOf, countryAt, supplyScan,
 } from '../js/engine.js';
 import { distance, key, neighbors } from '../js/hex.js';
+import { autoMobilize } from '../js/autosetup.js';
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url)));
 const map = read('../data/map.json');
@@ -270,4 +271,12 @@ test('the map has no preset armies: a new game is a mobilization with 30 chips t
   const s = createGame(map, config, 1);
   assert.equal(s.stacks.length, 0);
   assert.equal(beginMobilization(s).mobilization.phase, 'place');
+});
+
+test('the standard setup places both armies at once and starts the war', () => {
+  const s = autoMobilize(begin());
+  assert.equal(s.mobilization, null);
+  assert.deepEqual([s.turn, s.phase], [1, 'cards']);
+  for (const owner of ['A', 'B']) assert.ok(men(s, owner) >= 30, `${owner} has its mobilized army`);
+  assert.ok(s.stacks.every((x) => x.men <= 4 + (x.owner === 'A' ? 3 : 0)));
 });

@@ -10,6 +10,7 @@ import {
   musterRecruit, musterSites, nextRound, placeFort, placeGear, placeMen, placeSites, placementZone, roundMen,
 } from './engine.js';
 import { renderBoard } from './render.js';
+import { autoMobilize } from './autosetup.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -139,8 +140,11 @@ function drawNetTable() {
   }));
 }
 
-function newGame() {
-  state = beginMobilization(createGame(map, structuredClone(config), Math.floor(Math.random() * 2 ** 31)));
+// The standard game starts with the armies already placed (the bot setup of the simulator); `custom` opens the
+// mobilization phase so the players place everything themselves.
+function newGame(custom = false) {
+  const begun = beginMobilization(createGame(map, structuredClone(config), Math.floor(Math.random() * 2 ** 31)));
+  state = custom ? begun : autoMobilize(begun);
   placeMode = 'men';
   resetPicks();
   drawNetTable();
@@ -682,8 +686,9 @@ improviseEl.addEventListener('click', (event) => {
 endOrderButton.addEventListener('click', () => attempt(() => endOrder(state)));
 endTurnButton.addEventListener('click', () => attempt(() => endTurn(state)));
 endPhaseButton.addEventListener('click', () => attempt(() => endPhase(state)));
-$('over-new').addEventListener('click', newGame);
-$('new-game').addEventListener('click', newGame);
+$('over-new').addEventListener('click', () => newGame());
+$('new-game').addEventListener('click', () => newGame());
+$('custom-game').addEventListener('click', () => newGame(true));
 
 start();
 
