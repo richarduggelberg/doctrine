@@ -35,8 +35,9 @@ export function doctrineLevel(state, owner, suit) {
 export function stackCap(state, owner) {
   return state.mobilizationRules.baseStack + doctrineLevel(state, owner, 'aggressive');
 }
+// Gear in a stack is Logistics level + 1 unless `mobilization.gearLimit` fixes it for every stack.
 export function gearCap(state, owner) {
-  return doctrineLevel(state, owner, 'reorganizational') + 1;
+  return state.mobilizationRules.gearLimit ?? doctrineLevel(state, owner, 'reorganizational') + 1;
 }
 export function trenchCap(state, owner) {
   return doctrineLevel(state, owner, 'defensive') + 1;

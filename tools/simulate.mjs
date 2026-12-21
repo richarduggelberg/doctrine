@@ -21,6 +21,7 @@ if (process.env.CITYRUIN) config.surrender.cityRuin = Number(process.env.CITYRUI
 if (process.env.BIGRUIN) config.surrender.bigRuin = Number(process.env.BIGRUIN);
 if (process.env.SUPPLY) config.supplyRange = Number(process.env.SUPPLY);
 if (process.env.BASE) config.mobilization.baseStack = Number(process.env.BASE);
+if (process.env.GEAR) config.mobilization.gearLimit = Number(process.env.GEAR);
 if (process.env.RELIEF) config.orders.willingness.relief = Number(process.env.RELIEF);
 if (process.env.MIRROR) config.doctrine.B = structuredClone(config.doctrine.A);
 // DOCA / DOCB=aggressive:1,defensive:3,... override a nation's doctrine cards. PREPARE=0 stops the bots preparing assaults.
