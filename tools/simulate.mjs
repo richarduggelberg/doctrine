@@ -4,7 +4,7 @@ import {
   applyPool, applyToStack, assaultInfo, attack, cardIssue, chooseMode, createGame, deficit, discardCard, eligibleStacks,
   endPhase, endTurn, fortification, getStack, improvise,   improviseIssue, legalAttacks, legalMerges, legalMoves,
   mergeStacks, moveStack, setIssue, placeRecruit, orderRecruit, orderRecruitSites, playCard, recruitSites, resolveRetreat, retreatOptions, shell,
-  shellTargets, HIT_FLOOR, legalPrepared, beginMobilization, donePlacing, finishStep, fortSites, gearTargets,
+  shellTargets, shellHit, HIT_FLOOR, legalPrepared, beginMobilization, donePlacing, finishStep, fortSites, gearTargets,
   mobilizationLevels, musterRecruit, musterSites, nextRound, callEnd, placeFort, placeGear, placeMen, placeSites, stackAt,
 } from '../js/engine.js';
 import { distance, key } from '../js/hex.js';
@@ -88,6 +88,17 @@ function attackStep(state) {
       const target = legalAttacks(state, stack.id).filter((t) => t.men <= stack.men).sort((x, y) => y.men - x.men)[0];
       if (target && stack.men >= 3) return attack(state, stack.id, target.id);
     }
+  }
+  return null;
+}
+
+// A Defence order shells enemy men (never just trench chips, which the defender has no use stripping) while it can
+// still keep a point back for trenches.
+function defenceShell(state) {
+  if (process.env.DEFENCE_SHELL === '0' || state.active.points <= state.active.shellCost) return null;
+  for (const shooter of eligibleStacks(state)) {
+    const target = shellTargets(state, shooter.id).find((t) => shellHit(state, t) === 'man');
+    if (target) return shell(state, shooter.id, target.id);
   }
   return null;
 }
@@ -217,6 +228,11 @@ function fullTurn(state, open) {
   s = endPhase(s);
   while (s.active?.kind === 'attack' && !s.over) {
     const next = act(s);
+    if (!next) break;
+    s = next;
+  }
+  while (s.active?.kind === 'defend' && s.phase === 'strike' && !s.over) {
+    const next = defenceShell(s);
     if (!next) break;
     s = next;
   }

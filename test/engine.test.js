@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
   applyPool, applyToStack, attack, beginMobilization, cardIssue, stackCap, chooseMode, countryAt, createGame as createRaw, discardCard, eligibleStacks, endOrder,
   endPhase, endTurn, PHASES, featuresAt, fortification, frontOwners, improvise, improviseIssue, inBounds, inEnemyZoc, isCutOff, legalAttacks, legalMerges, legalMoves, legalPrepared, legalSplits,
-  mergeStacks, moveStack, cardValue, setIssue, playCard, resolveRetreat, retreatOptions, shell, shellCost,
+  mergeStacks, modePhase, moveStack, cardValue, setIssue, playCard, resolveRetreat, retreatOptions, shell, shellCost,
   orderRecruit, orderRecruitSites, shellTargets, splitStack, placeRecruit, recruitSites, recruitsFor,
   stackAt, strength, terrainAt, terrainBonus, territoryOf, wallOf, deficit, isRuined, supplyScan, trenchFloor,
 } from '../js/engine.js';
@@ -34,7 +34,15 @@ function give(state, suit, rank) {
 // The phase in which each suit's points are first spent: Offensive in the strike, Logistics (motorize, split) in the
 // move, Defence and Home Front in the build.
 const SUIT_PHASE = { S: 'strike', D: 'move', C: 'build', H: 'build' };
-const at = (state, phase) => ({ ...state, phase });
+// Like endPhase, a pool order's menu entry follows the phase: the only entry spent there, or none to choose from.
+function at(state, phase) {
+  const next = { ...state, phase };
+  if (next.active?.menu) {
+    const here = Object.keys(next.active.menu).filter((m) => modePhase(m) === phase);
+    next.active = { ...next.active, mode: here.length === 1 ? here[0] : null };
+  }
+  return next;
+}
 
 // Plays a card and goes to the phase where its points are spent (or the given one).
 function play(state, suit, rank, phase = SUIT_PHASE[suit]) {
@@ -909,6 +917,33 @@ test('a shell costs 2 points and lands one hit: a trench chip first, then a man,
   const softened = attack(shell(pairOf(5, 3, 2), 'A1', 'B1'), 'A2', 'B1');
   assert.deepEqual(shellTargets(softened, 'A2'), [], 'A2 has struck');
   assert.ok(softened.pending || !softened.stacks.some((s) => s.id === 'B1'), 'the assault won: B1 retreats or, pocketed, is destroyed');
+});
+
+test('a Defence order can shell in the strike phase like an Offensive one, and keeps its other points for trenches', () => {
+  const base = duelWithReserve(4, 5);
+  base.current = 'B';
+  const state = endPhase(deal(base, 'C', 14)); // level 3: an Ace is 6 points
+  assert.equal(state.phase, 'strike');
+  assert.equal(state.active.mode, 'shell');
+  assert.deepEqual(eligibleStacks(state).map((s) => s.id), ['B1']);
+  assert.deepEqual(shellTargets(state, 'B1').map((s) => s.id), ['A1']);
+  assert.deepEqual(shellTargets(at(state, 'move'), 'B1'), [], 'shells are for the strike phase');
+
+  const shelled = shell(state, 'B1', 'A1');
+  assert.deepEqual([shelled.stacks[0].men, shelled.casualties.A, shelled.active.points], [3, 1, 4]);
+  assert.deepEqual(shellTargets(shelled, 'B1'), [], 'a stack shells once');
+  assert.deepEqual(shellTargets({ ...state, stacks: state.stacks.map((s) => (s.id === 'A1' ? { ...s, men: 1 } : s)) }, 'B1'), [], 'a lone man cannot be hit');
+});
+
+test('Defence points left after shelling still pay for trenches in the build phase', () => {
+  const base = duelWithReserve(4, 5);
+  base.current = 'B';
+  let state = shell(play(base, 'C', 14, 'strike'), 'B1', 'A1');
+  state = endPhase(endPhase(state));
+  assert.equal(state.phase, 'build');
+  assert.deepEqual([state.active.mode, state.active.points], ['trench', 4]);
+  assert.ok(eligibleStacks(state).some((s) => s.id === 'B1'));
+  assert.equal(applyToStack(state, 'B1').defense['2,2'], 1);
 });
 
 test('splitting comes before the walk: a stack that walked cannot split, and the new stack has used its walk', () => {

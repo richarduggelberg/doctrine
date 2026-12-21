@@ -23,7 +23,7 @@ export const HIT_FLOOR = 1;
 // Pool orders hold points that are spent one menu entry at a time (see `menu` in cards.json).
 const POOLS = new Set(['defend', 'logistics', 'homefront']);
 // Menu entries that need a stack (or, for merge and split, a second target) to be chosen.
-const TARGETED = new Set(['trench', 'motor', 'rally', 'split', 'recruit']);
+const TARGETED = new Set(['trench', 'motor', 'rally', 'split', 'recruit', 'shell']);
 
 // A doctrine is a small set of cards; the number of cards in a suit is that suit's level.
 export function doctrineLevel(state, owner, suit) {
@@ -569,7 +569,7 @@ function openOrder(next, spent, info, suit, label) {
     kind: def.kind,
     points: values.points ?? 0,
     attackCost: values.attackCost ?? 0,
-    shellCost: values.shellCost ?? 2,
+    shellCost: values.shellCost ?? menu?.shell ?? 2,
     preparedCost: values.preparedCost ?? 3,
     values,
     menu,
@@ -637,7 +637,7 @@ export function endPhase(state) {
   next.phase = PHASES[PHASES.indexOf(next.phase) + 1];
   if (next.phase === 'move' && next.active?.kind === 'attack') finishActive(next);
   if (next.phase === 'build') next.recruits[next.current] = recruitsFor(next);
-  if (next.active?.menu && modePhase(next.active.mode) !== next.phase) {
+  if (next.active?.menu && (!next.active.mode || modePhase(next.active.mode) !== next.phase)) {
     const here = Object.keys(next.active.menu).filter((m) => modePhase(m) === next.phase);
     next.active.mode = here.length === 1 ? here[0] : null;
   }
@@ -672,6 +672,7 @@ function poolOptions(state, mode, stack) {
     case 'motor': return fresh(stack) ? [stack] : [];
     case 'rally': return canTakeGear(state, stack) ? [stack] : [];
     case 'split': return stack.men >= 2 && fresh(stack) ? freeNeighbors(state, stack) : [];
+    case 'shell': return shellTargets(state, stack.id);
     default: return [];
   }
 }
@@ -698,7 +699,7 @@ export function eligibleStacks(state) {
 
 export function isDirectOrder(state) {
   const a = state.active;
-  return Boolean(a) && POOLS.has(a.kind) && Boolean(a.mode) && !['split', 'recruit'].includes(a.mode);
+  return Boolean(a) && POOLS.has(a.kind) && Boolean(a.mode) && !['split', 'recruit', 'shell'].includes(a.mode);
 }
 
 // Menu entries of the active pool card, with their costs.
@@ -863,10 +864,17 @@ function loseMen(state, stack, count) {
   return lost;
 }
 
-// Artillery: while an Offensive order has points left, they can pay for a stack to shell an enemy stack next to it.
-// The shooter must be adjacent to its target, free to act and in supply, and shelling is its action for the turn.
-// A shell costs `shellCost` points and lands one hit: it strips a trench chip from the target's hex, or with none
-// left takes 1 man, never below HIT_FLOOR men. It costs the shooter nothing.
+// Artillery: while an Offensive order (or a Defence order whose menu entry is the shell) has points left, they can pay
+// for a stack to shell an enemy stack next to it. The shooter must be adjacent to its target, free to act and in
+// supply, and shelling is its action for the turn. A shell costs `shellCost` points and lands one hit: it strips a
+// trench chip from the target's hex, or with none left takes 1 man, never below HIT_FLOOR men. It costs the shooter
+// nothing.
+function shelling(state, stack) {
+  const a = state.active;
+  if (!a || state.pending || state.over || state.phase !== 'strike' || !stack || stack.owner !== state.current) return null;
+  return a.kind === 'attack' || (a.kind === 'defend' && a.mode === 'shell') ? a : null;
+}
+
 function shellEffect(state, target) {
   const cost = state.active?.shellCost ?? 2;
   if ((state.defense[key(target.col, target.row)] ?? 0) > trenchFloor(state, target.col, target.row)) return { kind: 'trench', cost, chips: 1 };
@@ -878,10 +886,15 @@ export function shellCost(state, target) {
   return shellEffect(state, target)?.cost ?? Infinity;
 }
 
+// What a shell on this stack would take: 'trench' (a chip off its hex), 'man', or null if it cannot be hit.
+export function shellHit(state, target) {
+  return shellEffect(state, target)?.kind ?? null;
+}
+
 // Enemy stacks this shooter may shell with the points left.
 export function shellTargets(state, shooterId) {
   const shooter = getStack(state, shooterId);
-  const a = activeFor(state, 'attack', shooter);
+  const a = shelling(state, shooter);
   if (!a || a.used.includes(shooterId) || isCutOff(state, shooter)) return [];
   return adjacentStacks(state, shooter, false).filter((t) => a.points >= shellCost(state, t));
 }

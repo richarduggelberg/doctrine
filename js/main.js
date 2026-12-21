@@ -41,6 +41,7 @@ const overPanel = $('over');
 
 const INSTRUCTIONS = {
   attack: 'Strike phase: select a highlighted stack, then click a red-dashed adjacent enemy: an assault if you have more strength (you pay 2 men, and must keep 1), otherwise a grind (you lose 1 man; a trench chip goes first, then men of the defender). Each attack costs 1 point. A prepared assault costs 3 points and only 1 man, and wins like any assault. Or use Shell: select a stack next to the target. Any number of stacks may strike; points left when the phase ends are lost.',
+  'defend:shell': 'Strike phase: select a highlighted stack, then click a red-dashed adjacent enemy to shell it: a trench chip off its hex, or a man if none are left (never its last one). One shell per stack. Points not spent now stay banked for trenches in the build phase.',
   'defend:trench': 'Click a highlighted stack to add a trench chip to its hex.',
   defend: 'Choose what to spend points on.',
   'logistics:motor': 'Click a highlighted stack to motorize it (before it walks): it gets a double move (two walks, the walking rules apply to each), and its whole reach is shown at once, so you just click the destination.',
@@ -52,7 +53,7 @@ const INSTRUCTIONS = {
 };
 
 const MODE_LABELS = {
-  trench: 'Trench', motor: 'Motorize', rally: 'Rally +1 gear', split: 'Split',
+  trench: 'Trench', shell: 'Shell', motor: 'Motorize', rally: 'Rally +1 gear', split: 'Split',
   relief: 'Relief', recruit: 'Recruit',
 };
 
@@ -198,6 +199,9 @@ function drawMobilize() {
 }
 
 function targetsFor(id) {
+  if (state.active?.kind === 'defend' && state.active.mode === 'shell' && !state.pending) {
+    return { hexes: [], enemies: id ? shellTargets(state, id) : [], friends: [] };
+  }
   if (state.active?.kind === 'attack' && !state.pending && attackMode !== 'attack') {
     const pick = attackMode === 'shell' ? shellTargets : legalPrepared;
     return { hexes: [], enemies: id ? pick(state, id) : [], friends: [] };
@@ -286,7 +290,7 @@ function drawInfo() {
   if (!stack) {
     infoPanel.textContent = {
       cards: 'Cards phase: play at most one order (a card, a set or an improvisation), or press "To strike phase" to skip.',
-      strike: 'Strike phase: assaults, grinds and shelling from where the stacks stand, paid with Offensive points (lost when the phase ends). No limit on how many stacks strike.',
+      strike: 'Strike phase: assaults, grinds and shelling from where the stacks stand, paid with Offensive points (Defence points can shell too, and keep the rest for trenches). No limit on how many stacks strike.',
       move: `Move phase: every stack may walk ${state.move} hexes (dotted halo); entering an enemy zone is free but ends the walk. Walk onto a friendly stack to merge into it. Logistics points: motorize or split a stack before it walks.`,
       build: `Build phase: trenches, rally, relief and Home Front recruits.${muster || ''} Press "End turn" when done.`,
     }[state.phase];
@@ -557,7 +561,7 @@ svg.addEventListener('click', (event) => {
     const t = targetsFor(selectedId);
     if (t.enemies.some((s) => s.id === id)) {
       const from = selectedId;
-      if (attackMode === 'shell') return attempt(() => shell(state, from, id));
+      if (attackMode === 'shell' || state.active?.kind === 'defend') return attempt(() => shell(state, from, id));
       return attempt(() => attack(state, from, id, attackMode === 'prepared'));
     }
     const canUse = eligibleStacks(state).some((s) => s.id === id);

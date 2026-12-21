@@ -39,8 +39,8 @@
     "defensive": {
       "name": "Defence",
       "kind": "defend",
-      "menu": { "trench": 1 },
-      "text": "Play in the cards phase: {points} points to spend in the build phase on trench chips (1 point each; +1 defence, max {limit} per hex). Points not spent by the end of the turn are lost."
+      "menu": { "shell": 2, "trench": 1 },
+      "text": "Play in the cards phase: {points} points. In the strike phase, before anyone moves: shell (2 points) like the Offensive order: a stack next to an enemy stack hits it once, which strips a trench chip from its hex, or with none left takes 1 man, never below 1 man; no loss to you, one shell per stack. In the build phase: trench chips (1 point each; +1 defence, max {limit} per hex). Points not spent by the end of the turn are lost."
     },
     "reorganizational": {
       "name": "Logistics",

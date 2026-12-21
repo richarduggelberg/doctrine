@@ -1510,3 +1510,16 @@ M33. FOUR-PHASE TURN, NO PER-STACK ACTION TRACKING (BUILT)
   5. Bots now follow the four phases and merge their singletons; 12 games,
      100 turns: A 3, B 0, 9 timeouts (as before). The reserves reach the
      front, but balance still needs a pass. M31's action limit is superseded.
+M34. DEFENCE SHELL (BUILT, TO BE TUNED)
+  Why: the defender could only cause exhaustion passively. Clubs now has a
+  strike-phase entry that works exactly like the Offensive shell.
+  1. Defence menu is {shell 2, trench 1}. In the strike phase a Defence order
+     shells like an Offensive one: an adjacent shooter, 2 points, one hit (a
+     trench chip, else a man, never below 1), one shell per stack, no cost to
+     the shooter. Assaults and grinds stay Spades-only.
+  2. Unlike Offensive points, Defence points are not lost when the strike
+     ends: what is left stays banked for trenches in the build phase.
+  3. Bots shell enemy men with Defence while one point stays back for trench
+     work. 12 games, 100 turns: A 2, B 0, 10 timeouts (without: 3, 0, 9);
+     casualties 30.1/27.3 (28.3/26.0), final marker 3.5 (5.3). A small effect;
+     the shell cost and targets for Defence may be tuned separately later.
