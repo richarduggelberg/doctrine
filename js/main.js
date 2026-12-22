@@ -689,6 +689,23 @@ endPhaseButton.addEventListener('click', () => attempt(() => endPhase(state)));
 $('over-new').addEventListener('click', () => newGame());
 $('new-game').addEventListener('click', () => newGame());
 $('custom-game').addEventListener('click', () => newGame(true));
+$('copy-board').addEventListener('click', async () => {
+  const button = $('copy-board');
+  const json = JSON.stringify(state, (_, v) => (v instanceof Set ? [...v] : v instanceof Map ? Object.fromEntries(v) : v), 1);
+  let label = 'Copied!';
+  try {
+    await navigator.clipboard.writeText(json);
+  } catch {
+    const area = document.createElement('textarea');
+    area.value = json;
+    document.body.append(area);
+    area.select();
+    label = document.execCommand('copy') ? 'Copied!' : 'Copy failed';
+    area.remove();
+  }
+  button.textContent = label;
+  setTimeout(() => { button.textContent = 'Copy board'; }, 1500);
+});
 
 start();
 
